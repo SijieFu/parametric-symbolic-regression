@@ -1,5 +1,5 @@
 [build-system]
-requires      = ["setuptools >= 77.0.3"]
+requires      = ["setuptools >= 77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -33,22 +33,23 @@ classifiers = [
 
 requires-python = ">= 3.12"
 dependencies = [
-    "numpy >= 2.3.0",
-    "scipy >= 1.16.0",
-    "sympy >= 1.14.0",
-    "matplotlib >= 3.10.0",
+    "numpy >= 2.3",
+    "scipy >= 1.16",
+    "sympy >= 1.14",
+    "matplotlib >= 3.10",
+    "networkx >= 3.5",
+    "scikit-learn >= 1.7",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pre-commit >= 4.2.0",
-]
+all = ["pygraphviz >= 1.14"]
+dev = ["pre-commit >= 4.2"]
 
 [project.urls]
-Homepage = "https://github.com/SijieFu/parametric-symbolic-regression"
+Homepage   = "https://github.com/SijieFu/parametric-symbolic-regression"
 Repository = "https://github.com/SijieFu/parametric-symbolic-regression.git"
-Issues = "https://github.com/SijieFu/parametric-symbolic-regression/issues"
-Changelog = "https://github.com/SijieFu/parametric-symbolic-regression/blob/main/CHANGELOG.md"
+Issues     = "https://github.com/SijieFu/parametric-symbolic-regression/issues"
+Changelog  = "https://github.com/SijieFu/parametric-symbolic-regression/blob/main/CHANGELOG.md"
 
 [tool.setuptools.dynamic]
 version = { attr = "psr.__version__" }
