@@ -2,7 +2,7 @@
 typing
 """
 
-from typing import Any, Callable, Hashable, Literal, Protocol, Self, Sequence, TypedDict
+from typing import Any, Callable, Literal, Protocol, Self, Sequence, TypedDict
 
 from numpy.typing import NDArray
 from scipy.optimize._constraints import LinearConstraint, NonlinearConstraint

@@ -9,6 +9,13 @@ can build upon.
 """
 
 from .tree import Tree
-from .func_unit import FuncUnit, Operation, Variable, DelayedConstant, Constant
+from .func_unit import FuncUnit, Operation, Variable, Constant, DelayedConstant
 
-__all__ = ["Tree", "FuncUnit", "Operation", "Variable", "DelayedConstant", "Constant"]
+__all__ = [
+    "Tree",
+    "FuncUnit",
+    "Operation",
+    "Variable",
+    "Constant",
+    "DelayedConstant",
+]

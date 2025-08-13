@@ -24,7 +24,29 @@ patterns may emerge across different experiments or observations.
 
 __version__ = "0.1.0"
 
-from .base import Tree, FuncUnit
+from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
 from .expression import Expression
+from .func_unit import DelayedConstantReal, DelayedConstantPos, DelayedConstantNeg
+from .func_unit import (
+    get_operations,
+    get_variables,
+    get_constants,
+    get_delayed_constants,
+)
 
-__all__ = ["Tree", "FuncUnit", "Expression"]
+__all__ = [
+    "Tree",
+    "FuncUnit",
+    "Operation",
+    "Variable",
+    "Constant",
+    "DelayedConstant",
+    "Expression",
+    "DelayedConstantReal",
+    "DelayedConstantPos",
+    "DelayedConstantNeg",
+    "get_operations",
+    "get_variables",
+    "get_constants",
+    "get_delayed_constants",
+]

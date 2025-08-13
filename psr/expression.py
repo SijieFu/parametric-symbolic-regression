@@ -19,7 +19,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import minimize, OptimizeResult
 
-from .base import Tree, FuncUnit, Operation, Variable, DelayedConstant, Constant
+from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
 from .metrics import Scorer, get_scorer
 from .typing import ArrayLike, Number, ScipyMinimizeOptions
 
@@ -28,8 +28,8 @@ FuncUnitType = (
     FuncUnit[ArrayLikeT]
     | Operation[ArrayLikeT]
     | Variable[ArrayLikeT]
-    | DelayedConstant[ArrayLikeT]
     | Constant[ArrayLikeT]
+    | DelayedConstant[ArrayLikeT]
 )
 
 ScipyMinimizeFunction = Callable[
@@ -677,8 +677,6 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
         ~.base.func_unit.FuncUnit.forward : the forward method for function units
         """
         return self.forward(X=X, C=C, **kwargs)
-
-    T = TypeVar("T", bound=FuncUnitType)
 
     def iter(
         self, *types: type[FuncUnit], from_root: bool = True
