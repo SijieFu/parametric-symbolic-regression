@@ -138,6 +138,21 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         self._name = new_name
 
     @property
+    def identity(self) -> str | Number:
+        """
+        The identity of the function unit that can be used to track back to the object. By default,
+        this will be the name of the function unit.
+
+        For example, if the `identity` is the `name` of `Add`, then using the string `Add`, the
+        `identify` method should be able to retrieve the corresponding `Add` object of `Operation`.
+
+        See Also
+        --------
+        identify : method to retrieve the corresponding constant object using an identity
+        """
+        return self.name
+
+    @property
     def arity(self) -> int:
         """
         Get the arity of the function unit.
@@ -510,8 +525,9 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
 
         Parameters
         ----------
-        key : str | Number
-            The key or identifier to look up the function unit. The Number type should specifically
+        key :  str | Number
+            The key or identifier to look up the function unit. This should typically be a string or
+            a number (int or float). The Number type should specifically
             refer to `Constant` function units.
         init : bool, default=False
             Whether to initialize a new instance of the function unit if not found.
@@ -521,7 +537,70 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         FuncUnit | None
             The identified function unit, or None if not found and init failed/not applied.
         """
-        pass
+        raise NotImplementedError
+
+    @classmethod
+    @final
+    def integrated_identify(
+        cls,
+        key: str | Number,
+        /,
+        *,
+        types: Iterable[type["FuncUnit"]] | None = None,
+        custom_registry: dict[str | Number, "FuncUnit[ArrayLikeT]"] | None = None,
+        init: bool = False,
+    ) -> "FuncUnit[ArrayLikeT] | None":
+        """
+        Integrated identify method that checks the specified types to identify function units.
+
+        Parameters
+        ----------
+        key : str | Number
+            The key or identifier to look up the function unit. This should typically be a string or
+            a number (int or float). The Number type should specifically refer to `Constant`
+            function units.
+        types : Iterable[type["FuncUnit"]] | None
+            The types of function units to look up, in order. By default, the order will be:
+            `Operation`, `Variable`, `Constant`, `DelayedConstant`. First match is returned.
+
+            > Automatic parsing of `types` may fail if the user does not provide the correct types
+            explicitly and implemented custom subclasses. Define types explicitly to avoid issues.
+        custom_registry : dict[str | Number, FuncUnit[ArrayLikeT]]
+            A custom registry to look up function units. This allows for dynamic identification
+            of function units that may not be present in the default registry.
+        init : bool, default=False
+            Whether to initialize a new instance of the function unit if not found. Same with
+            `types`, the first initializable type will be used.
+
+        Returns
+        -------
+        FuncUnit | None
+            The identified function unit, or None if not found and init failed/not applied.
+        """
+        if (
+            custom_registry is not None
+            and (val := custom_registry.get(key)) is not None
+        ):
+            return val
+
+        if types is None:
+            subcls = cls.__subclasses__()
+            types = subcls[0].__subclasses__() + subcls[1:]
+
+        for subcls in types:
+            if (result := subcls.identify(key, init=False)) is not None:
+                return result
+
+        if init is False:
+            raise ValueError(
+                f"Function unit '{key}' not found and initialization is disabled."
+            )
+
+        for subcls in types:
+            if (result := subcls.identify(key, init=True)) is not None:
+                return result
+
+        raise ValueError(f"Function unit '{key}' not found and initialization failed.")
 
     def __copy__(self) -> Self:
         """
@@ -666,7 +745,7 @@ class SingletonFuncUnit(
         --------
         remove_instance, __del__ : Methods for deleting instances of the function unit.
         """
-        pass
+        raise NotImplementedError
 
     @property
     def is_singleton(self) -> bool:
@@ -1209,10 +1288,11 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
     def __new__(
         cls,
         name: str,
+        /,
+        *,
         arity: int,
         operation: Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number],
         formatter: Formatter | tuple[str, Iterable[bool], bool],
-        *,
         singleton: bool = True,
         overwrite: bool = False,
         weight: int | float = 1.0,
@@ -1246,10 +1326,11 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
     def __init__(
         self,
         name: str,
+        /,
+        *,
         arity: int,
         operation: Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number],
         formatter: Formatter | tuple[str, Sequence[bool], bool],
-        *,
         singleton: bool = True,
         overwrite: bool = False,
         weight: int | float = 1.0,
@@ -1491,7 +1572,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             A new **non-singleton** instance of the operation with the same core attributes.
         """
         return self.__class__(
-            name=self.name,
+            self.name,
             arity=self.arity,
             operation=self.operation if not deep else deepcopy(self.operation),
             formatter=self.formatter if not deep else self.formatter.copy(),
@@ -1501,10 +1582,10 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
 
     @classmethod
     @overload
-    def identify(cls, key: Number, /, *, init: bool) -> None: ...
+    def identify(cls, key: Number, /, *, init: bool = False) -> None: ...
     @classmethod
     @overload
-    def identify(cls, key: str, /, *, init: bool) -> Self | None: ...
+    def identify(cls, key: str, /, *, init: bool = False) -> Self | None: ...
 
     @classmethod
     def identify(cls, key: str | Number, /, *, init: bool = False) -> Self | None:
@@ -1543,7 +1624,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             A string representation of the operation.
         """
         return (
-            f"Operation(name={self.name}, arity={self.arity}, singleton="
+            f"Operation({self.name}, arity={self.arity}, singleton="
             f"{self.is_singleton}, weight={self.weight})"
         )
 
@@ -1639,9 +1720,10 @@ class Variable(
     def __new__(
         cls,
         index: int,
+        /,
+        *,
         prefix: str | None = None,
         name: str | None = None,
-        *,
         singleton: bool = True,
         overwrite: bool = False,
         weight: int | float = 1.0,
@@ -1671,9 +1753,10 @@ class Variable(
     def __init__(
         self,
         index: int,
+        /,
+        *,
         prefix: str | None = None,
         name: str | None = None,
-        *,
         singleton: bool = True,
         overwrite: bool = False,
         weight: int | float = 1.0,
@@ -1881,15 +1964,15 @@ class Variable(
             A new **non-singleton** instance of the variable with the same core attributes.
         """
         return self.__class__(
-            index=self.index, name=self._name, singleton=False, weight=self.weight
+            self.index, name=self._name, singleton=False, weight=self.weight
         )
 
     @classmethod
     @overload
-    def identify(cls, key: Number, /, *, init: bool) -> None: ...
+    def identify(cls, key: Number, /, *, init: bool = False) -> None: ...
     @classmethod
     @overload
-    def identify(cls, key: str, /, *, init: bool) -> Self | None: ...
+    def identify(cls, key: str, /, *, init: bool = False) -> Self | None: ...
 
     @classmethod
     def identify(cls, key: str | Number, /, *, init: bool = False) -> Self | None:
@@ -1919,7 +2002,7 @@ class Variable(
         if num:
             index = int(num.group(1)) - 1
             if init:
-                return cls(index=index)  # singleton mode
+                return cls(index)  # singleton mode
             return cls.get_instance(index)
 
         # pattern mismatch -> must match custom name
@@ -1941,7 +2024,7 @@ class Variable(
             A string representation of the variable.
         """
         return (
-            f"Variable(index={self.index}, name={self.name}, singleton"
+            f"Variable({self.index}, name={self.name}, singleton"
             f"={self.is_singleton}, weight={self.weight})"
         )
 
@@ -2013,9 +2096,10 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
     def __new__(
         cls,
         value: Number,
+        /,
+        *,
         name: str | None = None,
         needs_protection: bool = False,
-        *,
         singleton: bool = True,
         overwrite: bool = False,
         weight: int | float = 1.0,
@@ -2046,9 +2130,10 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
     def __init__(
         self,
         value: Number,
+        /,
+        *,
         name: str | None = None,
         needs_protection: bool = False,
-        *,
         singleton: bool = True,
         overwrite: bool = False,
         weight: int | float = 1.0,
@@ -2094,6 +2179,18 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             valid Python identifier, and any leading/trailing whitespace will be stripped.
         """
         self._name = None if new_name is None else new_name.strip()
+
+    @property
+    def identity(self) -> Number:
+        """
+        The identity of a constant that can be used to track back to the object. This identity is
+        the same as the constant's value.
+
+        See Also
+        --------
+        identify : method to retrieve the corresponding constant object using an identity
+        """
+        return self.value
 
     @property
     def value(self) -> Number:
@@ -2237,12 +2334,24 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             A new **non-singleton** instance of the constant with the same core attributes.
         """
         return self.__class__(
-            value=self.value,
+            self.value,
             name=self._name,
             needs_protection=self.needs_protection,
             singleton=False,
             weight=self.weight,
         )
+
+    @classmethod
+    @overload
+    def identify(cls, key: Number, /, *, init: Literal[True]) -> Self: ...
+    @classmethod
+    @overload
+    def identify(
+        cls, key: Number, /, *, init: Literal[False] = False
+    ) -> Self | None: ...
+    @classmethod
+    @overload
+    def identify(cls, key: str, /, *, init: bool = False) -> Self | None: ...
 
     @classmethod
     def identify(cls, key: str | Number, /, *, init: bool = False) -> Self | None:
@@ -2263,7 +2372,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         """
         if isinstance(key, Number):
             if init:
-                return cls(value=key)  # singleton mode
+                return cls(key)  # singleton mode
             return cls.get_instance(key)
 
         # for a string, check if there is an exact match
@@ -2275,7 +2384,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             return None
 
         try:
-            return cls(value=float(key))
+            return cls(float(key))
         except ValueError:
             return None
 
@@ -2289,7 +2398,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             A string representation of the constant.
         """
         return (
-            f"Constant(value={self.value}, name={self._name}, needs_protection="
+            f"Constant({self.value}, name={self._name}, needs_protection="
             f"{self.needs_protection}, singleton={self.is_singleton}, weight={self.weight})"
         )
 
@@ -2869,10 +2978,10 @@ class DelayedConstant(
 
     @classmethod
     @overload
-    def identify(cls, key: Number, /, *, init: bool) -> None: ...
+    def identify(cls, key: Number, /, *, init: bool = False) -> None: ...
     @classmethod
     @overload
-    def identify(cls, key: str, /, *, init: bool) -> Self | None: ...
+    def identify(cls, key: str, /, *, init: bool = False) -> Self | None: ...
 
     @classmethod
     def identify(cls, key: str | Number, /, *, init: bool = False) -> Self | None:
@@ -2918,7 +3027,7 @@ class DelayedConstant(
             A string representation of the delayed constant.
         """
         return (
-            f"{self.__class__.__name__}(name={self.name}, initial_guess={self.initial_guess}, "
+            f"{self.__class__.__name__}({self.name}, initial_guess={self.initial_guess}, "
             f"bounds={self.bounds}, weight={self.weight})"
         )
 

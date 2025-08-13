@@ -11,7 +11,7 @@ from .typing import Number
 NDArrayOrNumber = NDArray | float
 
 
-def add(
+def add_(
     a: NDArray | float, b: NDArray | float, *args: NDArray | float
 ) -> NDArray | float:
     """
@@ -30,7 +30,7 @@ def add(
     return a + b
 
 
-def sub(
+def sub_(
     a: NDArray | float, b: NDArray | float, *args: NDArray | float
 ) -> NDArray | float:
     """
@@ -49,7 +49,7 @@ def sub(
     return a - b
 
 
-def mul(
+def mul_(
     a: NDArray | float, b: NDArray | float, *args: NDArray | float
 ) -> NDArray | float:
     """
@@ -68,7 +68,7 @@ def mul(
     return a * b
 
 
-def div(
+def div_(
     a: NDArray | float, b: NDArray | float, *args: NDArray | float
 ) -> NDArray | float:
     """
@@ -90,7 +90,7 @@ def div(
         return float("nan")
 
 
-def square(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def square_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     """
     Computes the square of the input element-wise.
 
@@ -107,7 +107,7 @@ def square(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     return a**2
 
 
-def pow(
+def pow_(
     a: NDArray | float, b: NDArray | float, *args: NDArray | float
 ) -> NDArray | float:
     """
@@ -127,7 +127,7 @@ def pow(
     return a**b
 
 
-def neg(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def neg_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     """
     Negates the input element-wise.
 
@@ -144,7 +144,7 @@ def neg(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     return -a
 
 
-def abs_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def _abs(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     """
     Computes the absolute value of the input element-wise.
 
@@ -162,7 +162,7 @@ def abs_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     return abs(a)
 
 
-def reciprocal(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def reciprocal_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     """
     Computes the reciprocal of the input element-wise.
 
@@ -183,7 +183,7 @@ def reciprocal(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
         return float("nan")
 
 
-def log(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def log_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     """
     Computes the natural logarithm of the input element-wise.
 
@@ -201,7 +201,7 @@ def log(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     return np.log(a)
 
 
-def exp(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def exp_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     """
     Computes the exponential of the input element-wise.
 
@@ -219,7 +219,7 @@ def exp(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     return np.exp(a)
 
 
-def sqrt(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def sqrt_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     """
     Computes the square root of the input element-wise.
 
@@ -237,87 +237,87 @@ def sqrt(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     return np.sqrt(a)
 
 
-Add = Operation(
-    name="Add",
+add = Operation(
+    "add",
     arity=2,
-    operation=add,
+    operation=add_,
     formatter=(r"{0} + {1}", (True, True), True),
     weight=1.0,
 )
-Sub = Operation(
-    name="Sub",
+sub = Operation(
+    "sub",
     arity=2,
-    operation=sub,
+    operation=sub_,
     formatter=(r"{0} - {1}", (True, True), True),
     weight=1.0,
 )
-Mul = Operation(
-    name="Mul",
+mul = Operation(
+    "mul",
     arity=2,
-    operation=mul,
+    operation=mul_,
     formatter=(r"{0} * {1}", (True, True), True),
     weight=1.0,
 )
-Div = Operation(
-    name="Div",
+div = Operation(
+    "div",
     arity=2,
-    operation=div,
+    operation=div_,
     formatter=(r"{0} / {1}", (True, True), True),
     weight=1.0,
 )
-Square = Operation(
-    name="Square",
+square = Operation(
+    "square",
     arity=1,
-    operation=square,
+    operation=square_,
     formatter=(r"{0} ^ 2", (True,), True),
     weight=1.0,
 )
-Pow = Operation(
-    name="Pow",
+pow = Operation(
+    "pow",
     arity=2,
-    operation=pow,
+    operation=pow_,
     formatter=(r"{0} ^ {1}", (True, True), True),
     weight=1.0,
 )
-Neg = Operation(
-    name="Neg",
+neg = Operation(
+    "neg",
     arity=1,
-    operation=neg,
+    operation=neg_,
     formatter=(r"-{0}", (True,), True),
     weight=1.0,
 )
-Abs = Operation(
-    name="Abs",
+abs_ = Operation(
+    "abs",
     arity=1,
-    operation=abs_,
+    operation=_abs,
     formatter=(r"|{0}|", (False,), False),  # no brackets needed in'n'out
     weight=1.0,
 )
-Reciprocal = Operation(
-    name="Reciprocal",
+reciprocal = Operation(
+    "reciprocal",
     arity=1,
-    operation=reciprocal,
+    operation=reciprocal_,
     formatter=(r"1 / {0}", (True,), True),
     weight=1.0,
 )
-Log = Operation(
-    name="Log",
+log = Operation(
+    "log",
     arity=1,
-    operation=log,
+    operation=log_,
     formatter=(r"log({0})", (False,), False),  # no brackets needed in'n'out
     weight=1.0,
 )
-Exp = Operation(
-    name="Exp",
+exp = Operation(
+    "exp",
     arity=1,
-    operation=exp,
+    operation=exp_,
     formatter=(r"exp({0})", (False,), False),  # no brackets needed in'n'out
     weight=1.0,
 )
-Sqrt = Operation(
-    name="Sqrt",
+sqrt = Operation(
+    "sqrt",
     arity=1,
-    operation=sqrt,
+    operation=sqrt_,
     formatter=(r"sqrt({0})", (False,), False),  # no brackets needed in'n'out
     weight=1.0,
 )
@@ -338,25 +338,31 @@ OperationOptions = Literal[
     "sqrt",
 ]
 builtin_operations: dict[OperationOptions, Operation] = {
-    "add": Add,
-    "sub": Sub,
-    "mul": Mul,
-    "div": Div,
-    "square": Square,
-    "pow": Pow,
-    "neg": Neg,
-    "abs": Abs,
-    "reciprocal": Reciprocal,
-    "log": Log,
-    "exp": Exp,
-    "sqrt": Sqrt,
+    "add": add,
+    "sub": sub,
+    "mul": mul,
+    "div": div,
+    "square": square,
+    "pow": pow,
+    "neg": neg,
+    "abs": abs_,
+    "reciprocal": reciprocal,
+    "log": log,
+    "exp": exp,
+    "sqrt": sqrt,
 }
 
 
 @overload
-def get_operations(names: OperationOptions) -> Operation: ...
+def get_operations(
+    names: OperationOptions,
+    weights: Sequence[int | float | None] | None = None,
+) -> Operation: ...
 @overload
-def get_operations(names: Sequence[OperationOptions]) -> list[Operation]: ...
+def get_operations(
+    names: Sequence[OperationOptions],
+    weights: Sequence[int | float | None] | None = None,
+) -> list[Operation]: ...
 
 
 def get_operations(
@@ -408,9 +414,19 @@ def get_operations(
 
 
 @overload
-def get_variables(indices: int, no_span: Literal[True]) -> Variable: ...
+def get_variables(
+    indices: int,
+    no_span: Literal[True],
+    names: str | Sequence[str | None] | None = None,
+    weights: Sequence[int | float | None] | None = None,
+) -> Variable: ...
 @overload
-def get_variables(indices: int, no_span: Literal[False] = False) -> list[Variable]: ...
+def get_variables(
+    indices: int,
+    no_span: Literal[False] = False,
+    names: str | Sequence[str | None] | None = None,
+    weights: Sequence[int | float | None] | None = None,
+) -> list[Variable]: ...
 
 
 def get_variables(
@@ -470,7 +486,7 @@ def get_variables(
     if n == 0:
         raise ValueError("At least one variable index must be specified.")
 
-    vars = [Variable(index=idx) for idx in indices]
+    vars = [Variable(idx) for idx in indices]
 
     if names is None:
         names = []
@@ -495,9 +511,17 @@ def get_variables(
 
 
 @overload
-def get_constants(values: Number) -> Constant: ...
+def get_constants(
+    values: Number,
+    names: Sequence[str | None] | None = None,
+    weights: Sequence[int | float | None] | None = None,
+) -> Constant: ...
 @overload
-def get_constants(values: Sequence[Number]) -> list[Constant]: ...
+def get_constants(
+    values: Sequence[Number],
+    names: Sequence[str | None] | None = None,
+    weights: Sequence[int | float | None] | None = None,
+) -> list[Constant]: ...
 
 
 def get_constants(
@@ -538,7 +562,7 @@ def get_constants(
         values = [values]
         return_single = True
 
-    cs = [Constant(value=val) for val in values]
+    cs = [Constant(val) for val in values]
     n = len(cs)
     if n == 0:
         raise ValueError("At least one value must be specified.")
@@ -577,10 +601,14 @@ SequenceOfDelayedConstantOptions = (
 
 
 @overload
-def get_delayed_constants(prefixes: DelayedConstantOptions) -> DelayedConstant: ...
+def get_delayed_constants(
+    prefixes: DelayedConstantOptions,
+    weights: Sequence[int | float | None] | None = None,
+) -> DelayedConstant: ...
 @overload
 def get_delayed_constants(
     prefixes: SequenceOfDelayedConstantOptions,
+    weights: Sequence[int | float | None] | None = None,
 ) -> list[DelayedConstant]: ...
 
 

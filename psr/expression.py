@@ -7,8 +7,10 @@ from typing import (
     Callable,
     Generator,
     Generic,
+    Hashable,
     Iterable,
     Literal,
+    Never,
     overload,
     Self,
     Sequence,
@@ -24,20 +26,13 @@ from .metrics import Scorer, get_scorer
 from .typing import ArrayLike, Number, ScipyMinimizeOptions
 
 ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray)
-FuncUnitType = (
-    FuncUnit[ArrayLikeT]
-    | Operation[ArrayLikeT]
-    | Variable[ArrayLikeT]
-    | Constant[ArrayLikeT]
-    | DelayedConstant[ArrayLikeT]
-)
 
 ScipyMinimizeFunction = Callable[
     [*tuple[Number, ...], ArrayLikeT, ArrayLikeT, ArrayLikeT | None], float
 ]
 
 
-class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
+class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
     """
     A class representing a mathematical expression as a tree structure.
 
@@ -50,7 +45,8 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
 
     def __init__(
         self,
-        value: FuncUnitType,
+        value: FuncUnit[ArrayLikeT],
+        /,
         idx: int = 0,
         parent: Self | None = None,
         children: Iterable[Self] | None = None,
@@ -58,7 +54,7 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
         super().__init__(value, idx, parent, children)
 
     @property
-    def func_unit(self) -> FuncUnitType:
+    def func_unit(self) -> FuncUnit[ArrayLikeT]:
         """alias for the node value"""
         return self.value
 
@@ -81,7 +77,7 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
         self._num_dcs = value
 
     def custom_validate(
-        self, node: FuncUnitType, children: Iterable[FuncUnitType]
+        self, node: FuncUnit[ArrayLikeT], children: Iterable[FuncUnit[ArrayLikeT]]
     ) -> bool:
         """
         A custom validation method to check if the structure at **the current node** is valid.
@@ -228,7 +224,9 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
 
     def detach(
         self,
-        value_detacher: Callable[[FuncUnitType], FuncUnitType] | None = None,
+        value_detacher: (
+            Callable[[FuncUnit[ArrayLikeT]], FuncUnit[ArrayLikeT]] | None
+        ) = None,
         as_root: bool = True,
     ) -> Self:
         """
@@ -240,7 +238,7 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
 
         Parameters
         ----------
-        value_detacher : Callable[[FuncUnitType], FuncUnitType] | None, default=None
+        value_detacher : Callable[[FuncUnit[ArrayLikeT]], FuncUnit[ArrayLikeT]] | None, default=None
             A function that takes the value of the node (`self.value`) and returns a copy of it.
             In certain cases, `self.value` may be a mutable object that can cause cross-referencing
             issues. This custom detacher function can be used to create a new copy of the value.
@@ -266,7 +264,7 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
         """
         if value_detacher is None:
 
-            def default_value_detacher(x: FuncUnitType) -> FuncUnitType:
+            def default_value_detacher(x: FuncUnit[ArrayLikeT]) -> FuncUnit[ArrayLikeT]:
                 return x.copy()
 
             value_detacher = default_value_detacher
@@ -522,11 +520,28 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
 
     @overload
     def fit(
-        self, X: ArrayLikeT, y: ArrayLikeT, *, return_result: Literal[True]
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        *,
+        sample_weight: ArrayLikeT | None = None,
+        func_minimize: ScipyMinimizeFunction | None = None,
+        scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        return_result: Literal[True],
     ) -> tuple[Self, OptimizeResult | None]: ...
-
     @overload
-    def fit(self, X: ArrayLikeT, y: ArrayLikeT) -> Self: ...
+    def fit(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        *,
+        sample_weight: ArrayLikeT | None = None,
+        func_minimize: ScipyMinimizeFunction | None = None,
+        scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        return_result: Literal[False] = False,
+    ) -> Self: ...
 
     def fit(
         self,
@@ -537,7 +552,7 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
         func_minimize: ScipyMinimizeFunction | None = None,
         scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
-        return_result: Literal[True, False] = False,
+        return_result: bool = False,
     ) -> Self | tuple[Self, OptimizeResult | None]:
         """
         Fits the model to the data.
@@ -571,7 +586,7 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
             Arguments to pass to the `scipy.optimize.minimize` function. Not all arguments are
             supported. Arguments such as `x0` and `bounds` are compiled automatically and cannot be
             passed here.
-        return_result : Literal[True, False], default=False (keyword-only)
+        return_result : bool, default=False (keyword-only)
             Whether to return the result of the optimization process along with the fitted model.
             If True, a tuple (Self, OptimizeResult | None) will be returned; if False, only the
             fitted model will be returned, which is compatible with sklearn API.
@@ -662,22 +677,6 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
             raise ValueError("Model is not fitted yet.")
         return self.forward(X=X, C=None, **kwargs)
 
-    def __call__(
-        self,
-        X: ArrayLikeT,
-        C: ArrayLikeT | Sequence[Number | None] | None,
-        **kwargs: Any,
-    ) -> ArrayLikeT | Number:
-        """
-        alias for the `forward` method
-
-        See Also
-        --------
-        forward : the forward method to evaluate the expression
-        ~.base.func_unit.FuncUnit.forward : the forward method for function units
-        """
-        return self.forward(X=X, C=C, **kwargs)
-
     def iter(
         self, *types: type[FuncUnit], from_root: bool = True
     ) -> Generator[Self, None, None]:
@@ -706,3 +705,173 @@ class Expression(Tree[FuncUnitType], Generic[ArrayLikeT]):
         for exp in target:
             if isinstance(exp.value, types):
                 yield exp
+
+    @overload
+    def export_list(self, *, simple: Literal[False]) -> list[FuncUnit[ArrayLikeT]]: ...
+    @overload
+    def export_list(self, *, simple: Literal[True] = True) -> list[str | Number]: ...
+
+    def export_list(
+        self, *, simple: bool = True
+    ) -> list[FuncUnit[ArrayLikeT]] | list[str | Number]:
+        """
+        Export the expression tree to a list of function units or their identities. This list will
+        be in depth-first order (DFS).
+
+        Parameters
+        ----------
+        simple : bool, default=True
+            Whether to export only the identities of the function units (i.e., their names).
+
+        Returns
+        -------
+        list[FuncUnit[ArrayLikeT]] | list[str | Number]
+            The exported function units or their identities.
+        """
+        lst = self.to_list(plain=True)
+        if simple:
+            return [node.identity for node in lst]
+        return lst
+
+    @classmethod
+    def import_list(
+        cls,
+        lst: (
+            list[FuncUnit[ArrayLikeT] | str | Number]
+            | list[FuncUnit[ArrayLikeT]]
+            | list[str | Number]
+            | list[Never]
+        ),
+        /,
+        *,
+        types: Iterable[type["FuncUnit"]] = (
+            Operation,
+            Variable,
+            Constant,
+            DelayedConstant,
+        ),
+        custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
+        init: bool = False,
+        _is_root: bool = True,
+    ) -> Self | None:
+        """
+        Import the expression tree from a **list** of function units or their identities. The list
+        should be in depth-first order (DFS).
+
+        **Warning**: The provided list will be modified in place. Use a copy if you need to keep the
+        original list intact.
+
+        Parameters
+        ----------
+        lst : list[FuncUnit[ArrayLikeT] | str | Number] (*mix-and-match supported*)
+            The list of function units or their identities. This parameter **must be a list**. In
+            place changes will apply to the original list that is essential for the import process.
+        types : Iterable[type["FuncUnit"]]
+            The subclasses of `FuncUnit` to consider **in order** during identification. The first
+            match is returned.
+        custom_registry : dict[str | Number, FuncUnit[ArrayLikeT]] | None, default=None
+            A custom registry for mapping identities to function units.
+        init : bool, default=False
+            Whether to initialize new function units if they are not found. The order of `types`
+            also applies here - the first successful initialization will be used.
+
+            > See `~.base.func_unit.FuncUnit.integrated_identify` for more details.
+        _is_root : bool, default=True
+            Whether this is a root call to build the expression tree, instead of a recursive call
+            from within the method itself. This is used to determine whether to raise an error
+            when the `lst` is empty or there are unused elements in the provided list after import.
+
+            > This argument should in general not be used by the user directly.
+        Returns
+        -------
+        Self | None
+            A new expression tree or None if the new tree is empty.
+
+        Raises
+        ------
+        ValueError
+            - If some element in the list cannot be identified as a function unit.
+            - If there are unused elements in the list after import and `_is_root` is True.
+
+        See Also
+        --------
+        export_list : method to export the expression tree to a list. An exported list should be
+            importable with the `import_list` method.
+        ~.base.func_unit.FuncUnit.integrated_identify : method to identify function units from their
+            identities.
+        """
+        if not lst:
+            if _is_root:
+                raise ValueError("Empty list cannot be imported.")
+            return None
+
+        func_unit = lst.pop(0)
+        if not isinstance(func_unit, FuncUnit):
+            temp = FuncUnit.integrated_identify(
+                func_unit, types=types, custom_registry=custom_registry, init=init
+            )
+            if temp is None:
+                raise ValueError(
+                    f"Cannot identify/initialize function unit for: {func_unit!r}"
+                )
+            func_unit = temp
+
+        expression = cls(func_unit.copy())
+        if (n_child := func_unit.arity) == 0:
+            if _is_root and lst:
+                raise ValueError(
+                    f"Unused elements in the list. Import stopped at {func_unit!r}."
+                )
+            return expression
+
+        for _ in range(n_child):
+            child = cls.import_list(
+                lst,
+                types=types,
+                custom_registry=custom_registry,
+                init=init,
+                _is_root=False,
+            )
+            if child is None:
+                raise ValueError(
+                    "Not enough elements in the list. "
+                    f"{func_unit!r} needs {n_child} children."
+                )
+            expression.add_child(child)
+
+        if _is_root and lst:
+            raise ValueError(
+                f"Unused elements in the list. Import stopped at {func_unit!r}."
+            )
+
+        expression.refresh()
+        return expression
+
+    def __call__(
+        self,
+        X: ArrayLikeT,
+        C: ArrayLikeT | Sequence[Number | None] | None,
+        **kwargs: Any,
+    ) -> ArrayLikeT | Number:
+        """
+        alias for the `forward` method
+
+        See Also
+        --------
+        forward : the forward method to evaluate the expression
+        ~.base.func_unit.FuncUnit.forward : the forward method for function units
+        """
+        return self.forward(X=X, C=C, **kwargs)
+
+
+class ExpressionBuilder(Generic[ArrayLikeT]):
+    """
+    A builder class for constructing expression trees.
+
+    Parameters
+    ----------
+    ArrayLikeT : TypeVar
+        A type variable that is bound to array-like types.
+    """
+
+    pass

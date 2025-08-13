@@ -2,17 +2,19 @@ import numpy as np
 from numpy.typing import NDArray
 
 from psr import Expression
-from psr.func_unit import Add, X1, X2, C1, One
+from tests.test_utils import (
+    Add, Sub, Mul, X1, X2, C1, One
+)
 
 
-def test_expression():
-    # Create Expression objects
-    add1: Expression[NDArray] = Expression(Add)
-    add2: Expression[NDArray] = Expression(Add)
-    x1: Expression[NDArray] = Expression(X1)
-    x2: Expression[NDArray] = Expression(X2)
-    c1: Expression[NDArray] = Expression(C1)
-    one: Expression[NDArray] = Expression(One)
+def test_expression_basics():
+    # Create Expression nodes - always use a copy of the function units
+    add1: Expression[NDArray] = Expression(Add.copy())
+    add2: Expression[NDArray] = Expression(Add.copy())
+    x1: Expression[NDArray] = Expression(X1.copy())
+    x2: Expression[NDArray] = Expression(X2.copy())
+    c1: Expression[NDArray] = Expression(C1.copy())
+    one: Expression[NDArray] = Expression(One.copy())
 
     # Build the expression tree
     # add1: (X2 + 1) + C1
@@ -21,7 +23,7 @@ def test_expression():
     add2.add_child(x2, validate=False)
     add2.add_child(one, validate=False)
 
-    # Refresh the expression
+    # Refresh the expression - this will check the structure and update any necessary indices
     add1.refresh()
 
     # Test the format method
@@ -42,8 +44,30 @@ def test_expression():
     assert fit_result is not None, "Fitting should return a result"
     assert np.isclose(answer, fit_result.x[0]), "Fitting result is incorrect"
 
+    # check visualization - this should run successfully
+    ax = add1.visualize()
+
     print("All tests passed!")
 
 
+def test_expression_import_export():
+
+    # create "(X2 + 1) + C1"
+    lst = ["add", "add", "X2", 1, "C1"]
+    expression_1 = Expression.import_list(lst.copy())
+    assert isinstance(
+        expression_1, Expression
+    ), "Import should return an Expression object"
+
+    lst_export = expression_1.export_list()
+    assert lst == lst_export, f"Exported list does not match the original: {lst_export}"
+
+    expression_2 = Expression.import_list(lst_export)
+    assert (
+        expression_1 == expression_2 and expression_1 is not expression_2
+    ), "Imported expression should be equal but not the same object"
+
+
 if __name__ == "__main__":
-    test_expression()
+    test_expression_basics()
+    test_expression_import_export()

@@ -14,8 +14,7 @@ from sklearn.metrics import (
 )
 
 Number = int | float | np.int_ | np.float64 | np.integer | np.floating
-_seq = Sequence[Number]
-ArrayLike = NDArray | Sequence[Number | _seq]
+ArrayLike = NDArray | Sequence[Number | Sequence[Number] | Sequence]
 ArrayOrNumber = ArrayLike | Number
 
 
@@ -130,8 +129,6 @@ scorers = {
 def get_scorer(
     name: Literal["mae", "mse", "rmse", "r2"], default: Scorer | None = None, /
 ) -> Scorer: ...
-
-
 @overload
 def get_scorer(name: str, default: Scorer | None = None, /) -> Scorer | None: ...
 

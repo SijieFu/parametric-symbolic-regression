@@ -1,9 +1,19 @@
 """
-This module provides classes and utilities for working with trees.
+This module provides classes and utilities for working with trees (DAGs with max in-degree 1).
 """
 
 from collections import defaultdict
-from typing import Any, Callable, Generator, Generic, Iterable, Literal, Self, TypeVar
+from typing import (
+    Any,
+    Callable,
+    Generator,
+    Generic,
+    Iterable,
+    Literal,
+    overload,
+    Self,
+    TypeVar,
+)
 import weakref
 
 from matplotlib import pyplot as plt
@@ -1001,18 +1011,43 @@ class Tree(Generic[T]):
         """
         return self.__repr__()
 
-    def to_list(self) -> list[Self]:
+    @overload
+    def to_list(
+        self, *, plain: Literal[False] = False, stringify: Literal[False] = False
+    ) -> list[Self]: ...
+    @overload
+    def to_list(
+        self, *, plain: Literal[True], stringify: Literal[False] = False
+    ) -> list[T]: ...
+    @overload
+    def to_list(self, *, plain: bool = False, stringify: Literal[True]) -> list[str]: ...
+
+    def to_list(
+        self, *, plain: bool = False, stringify: bool = False
+    ) -> list[Self] | list[T] | list[str]:
         """
         Converts the subtree rooted at this node to a list in depth-first search (DFS) order.
 
         **Warning**: `is_tree` must be True to ensure correctness and avoid infinite loops.
 
+        Parameters
+        ----------
+        plain : bool, default=False (keyword-only)
+            - If False, return a list of node objects (`Tree` instances).
+            - If True, return a list of node values instead of node objects.
+        stringify : bool, default=False (keyword-only)
+            If True, return a list of strings instead of node objects or values.
+
         Returns
         -------
-        list[Self]
-            A list of nodes in the subtree rooted at this node in DFS order.
+        list[Self] | list[T] | list[str]
+            A list of nodes or their values in the subtree rooted at this node in DFS order. If
+            `stringify` is True, the list objects will be converted to strings.
         """
-        return list(self)
+        lst = [node.value for node in self] if plain else list(self)
+        if stringify:
+            lst = [str(item) for item in lst]
+        return lst
 
     def to_graph(self, node_func: Callable[[T], Any] | None = str) -> nx.DiGraph:
         """
@@ -1049,7 +1084,9 @@ class Tree(Generic[T]):
 
         graph = nx.DiGraph()
         for node in self:
-            graph.add_node(node.idx, value=node_func(node.value) if node_func else node.value)
+            graph.add_node(
+                node.idx, value=node_func(node.value) if node_func else node.value
+            )
             if node.parent is not None:
                 graph.add_edge(node.parent.idx, node.idx)
         return graph
