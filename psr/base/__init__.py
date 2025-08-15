@@ -8,8 +8,8 @@ Representation) framework. It serves as the core module that other components of
 can build upon.
 """
 
-from .tree import Tree
 from .func_unit import FuncUnit, Operation, Variable, Constant, DelayedConstant
+from .tree import Tree
 
 __all__ = [
     "Tree",

@@ -51,5 +51,8 @@ Repository = "https://github.com/SijieFu/parametric-symbolic-regression.git"
 Issues     = "https://github.com/SijieFu/parametric-symbolic-regression/issues"
 Changelog  = "https://github.com/SijieFu/parametric-symbolic-regression/blob/main/CHANGELOG.md"
 
+[tool.setuptools.packages]
+find.exclude = ['docs', 'docs.*', 'tests', 'tests.*']
+
 [tool.setuptools.dynamic]
 version = { attr = "psr.__version__" }

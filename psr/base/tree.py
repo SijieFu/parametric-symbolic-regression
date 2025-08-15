@@ -2,6 +2,7 @@
 This module provides classes and utilities for working with trees (DAGs with max in-degree 1).
 """
 
+from contextlib import contextmanager
 from collections import defaultdict
 from typing import (
     Any,
@@ -10,10 +11,11 @@ from typing import (
     Generic,
     Iterable,
     Literal,
-    overload,
     Self,
     TypeVar,
+    overload,
 )
+import textwrap
 import weakref
 
 from matplotlib import pyplot as plt
@@ -46,7 +48,7 @@ class Tree(Generic[T]):
         idx: int = 0,
         parent: Self | None = None,
         children: Iterable[Self] | None = None,
-    ):
+    ) -> None:
         """
         Initializes a tree/subtree. When initializing a root tree, the parent should be None.
         Otherwise, this is a subtree and should have a defined parent.
@@ -639,7 +641,7 @@ class Tree(Generic[T]):
     @property
     def is_tree(self) -> bool:
         """
-        Returns True if the subtree rooted at this node is a valid tree, otherwise False.
+        If the subtree rooted at this node is a valid tree.
 
         A valid tree is defined as a directed acyclic graph (DAG) and each node has at most one
         parent. Check the reference from `networkx` for more :
@@ -656,19 +658,36 @@ class Tree(Generic[T]):
         In this case, the subtree rooted at C is valid, but the original root A is not valid (C has
         two parents). This is because the parent of the subtree is not considered in the tree
         structure validation.
+
+        Returns
+        -------
+        bool
+            True if the subtree is a valid tree, otherwise False.
+
+        Examples
+        >>> A, B, C = Tree("A"), Tree("B"), Tree("C")
+        >>> A.add_child(B)
+        >>> A.add_child(C)
+        >>> B.add_child(C)
+        >>> A.is_tree
+        False
+        >>> B.is_tree
+        True
+        >>> C.is_tree
+        True
         """
-        _list = []
+        set_ = set()
         for node in self:
-            if node in _list:
+            if (id_ := id(node)) in set_:
                 return False
-            _list.append(node)
-            if not all(child.parent == node for child in node.children):
+            set_.add(id_)
+            if not all(child.parent is node for child in node.children):
                 return False
 
         if self.parent is not None:
-            if self.parent in _list:
+            if (id_ := id(self.parent)) in set_:
                 return False
-            if self not in self.parent.children:
+            if not any(child is self for child in self.parent.children):
                 return False
 
         return True
@@ -682,6 +701,11 @@ class Tree(Generic[T]):
         A uniquely indexed tree is defined as a valid tree where each node has a unique index
         regardless of its position. This means that no two distinct nodes can have the same index
         in the tree.
+
+        Returns
+        -------
+        bool
+            True if the subtree is valid and uniquely indexed, otherwise False.
 
         Notes
         -----
@@ -701,60 +725,91 @@ class Tree(Generic[T]):
     @property
     def parent(self) -> Self | None:
         """
-        Returns the parent node of this node.
+        The parent node of this node. If this node is the root, a None is returned; otherwise, the
+        parent node.
 
-        If this node is the root, it returns None.
-        Otherwise, it returns the parent node.
+        Returns
+        -------
+        Self | None
+            The parent node of this node, or None if this node is the root.
         """
         if self._parent is None:
             return None
         return self._parent()  # resolve weak reference to parent
 
     @parent.setter
-    def parent(self, value: Self | None):
+    def parent(self, value: Self | None) -> None:
         """
-        Sets the parent node of this node.
-
-        If the value is None, it indicates that this node is the root.
+        ## Property Setter
+        Sets the parent node of this node. If the value is None, then this node is seen as the root.
         Otherwise, it sets the parent to a weak reference to avoid circular references in memory.
+
+        Parameters
+        ----------
+        value : Self | None
+            The new parent node to set.
         """
         self._parent = weakref.ref(value) if value is not None else None
 
     @property
     def children(self) -> list[Self]:
         """
-        Returns the list of child nodes of this node.
+        The list of child nodes of this node. If there are no children, an empty list is returned.
 
-        If there are no children, it returns an empty list.
+        Returns
+        -------
+        list[Self]
+            The list of child nodes of this node.
         """
         return self._children
 
     @children.setter
-    def children(self, value: Iterable[Self] | None):
+    def children(self, value: Iterable[Self] | None) -> None:
         """
-        Sets the child nodes of this node.
+        ## Property Setter
+        Sets the child nodes of this node. If the value is None, the children is initialized as an
+        empty list.
 
-        If the value is None, it initializes the children as an empty list.
-        Otherwise, it converts the iterable to a list.
+        Parameters
+        ----------
+        value : Iterable[Self] | None
+            The new child nodes to set. Existing children will be replaced.
+
         """
         self._children = list(value) if value is not None else []
 
     @property
     def num_nodes(self) -> int:
         """
-        Returns the total number of nodes in the subtree rooted at this node.
+        The total number of nodes in the subtree rooted at this node.
 
         **WARNING**: this number is not updated automatically. It is set manually and may not
         reflect the actual number of nodes, if the tree structure is modified without updating this
         value. Use `__len__` method instead if you need to ensure correctness.
+
+        Returns
+        -------
+        int
+            The cached total number of nodes in the subtree rooted at this node.
         """
         return self._num_nodes
 
     @num_nodes.setter
-    def num_nodes(self, value: int):
+    def num_nodes(self, value: int) -> None:
         """
+        ## Property Setter
         Sets the total number of nodes in the subtree rooted at this node. Mostly for reducing
         the overhead of counting nodes with `__len__` repeatedly.
+
+        Parameters
+        ----------
+        value : int
+            The total number of nodes in the subtree rooted at this node as cached.
+
+        Raises
+        ------
+        ValueError
+            If the value is less than 1.
         """
         if value < 1:
             raise ValueError("The number of nodes must be at least 1.")
@@ -763,11 +818,16 @@ class Tree(Generic[T]):
     @property
     def root(self) -> Self:
         """
-        Returns the root node of the tree.
+        The root node of the tree.
 
         **Warning**: `is_tree` must be True to ensure correctness and avoid infinite loops.
 
         If this node is the root, it returns itself. Otherwise, it traverses up to find the root.
+
+        Returns
+        -------
+        Self
+            The root node of the tree.
 
         Raises
         ------
@@ -779,13 +839,19 @@ class Tree(Generic[T]):
         --------
         is_root : A property that checks if this node is the root of the tree.
         is_tree : A property that checks if the subtree rooted at this node is a valid tree.
-            **Note**: a valid subtree does not mean the `root` exists. The original root may still
-            be invalid.
+            > **Note**: a valid subtree does not mean the `root` exists. The original root tree may
+            still be invalid.
         """
+        node = self
+        s = set()
         try:
-            if self.parent is None:
-                return self
-            return self.parent.root
+            while True:
+                if (id_ := id(node)) in s:
+                    raise RecursionError("Circular reference detected.")
+                s.add(id_)
+                if node.parent is None:
+                    return node
+                node = node.parent
         except RecursionError as e:
             raise InvalidTreeError(
                 f"The root tree is not valid. The root node cannot be determined. {e}"
@@ -794,21 +860,33 @@ class Tree(Generic[T]):
     @property
     def depth(self) -> int:
         """
-        Returns the depth of the node in the root tree (not the current subtree).
+        The depth of the node in the root tree (not the current subtree).
 
         **Warning**: `is_tree` must be True to ensure correctness and avoid infinite loops.
 
         The root node is at depth 0, its children are at depth 1, and so on.
+
+        Returns
+        -------
+        int
+            The depth of the node in the root tree (not the current subtree).
 
         See Also
         --------
         height : The height of the subtree rooted at this node.
         widths : The widths of the subtree rooted at this node at each level.
         """
+        node = self
+        s = set()
+        n = 0
         try:
-            if self.parent is None:
-                return 0
-            return self.parent.depth + 1
+            while True:
+                if (id_ := id(node)) in s:
+                    raise RecursionError("Circular reference detected.")
+                s.add(id_)
+                if (node := node.parent) is None:
+                    return n
+                n += 1
         except RecursionError as e:
             raise InvalidTreeError(
                 f"The root tree is not valid. The depth of the node in the root tree cannot be "
@@ -818,21 +896,32 @@ class Tree(Generic[T]):
     @property
     def height(self) -> int:
         """
-        Returns the height of the subtree rooted at this node.
+        The height of the subtree rooted at this node.
 
         **Warning**: `is_tree` must be True to ensure correctness and avoid infinite loops.
 
         The height is defined as the number of edges on the longest path from this node to a leaf.
         A leaf node has a height of 0.
 
+        Returns
+        -------
+        int
+            The height of the subtree rooted at this node.
+
         See Also
         --------
         depth : The depth of the node in the root tree.
         widths : The widths of the subtree rooted at this node at each level.
+        no_validation : Context manager to temporarily disable tree validation with the `is_tree`
+            property.
         """
+        if self.is_leaf:
+            return 0
+
+        if getattr(self, "_validate", True) and not self.is_tree:
+            raise InvalidTreeError
+
         try:
-            if self.is_leaf:
-                return 0
             return 1 + max(child.height for child in self.children)
         except RecursionError as e:
             raise InvalidTreeError(
@@ -843,7 +932,7 @@ class Tree(Generic[T]):
     @property
     def widths(self) -> dict[int, int]:
         """
-        Returns the widths of the subtree rooted at this node at each level.
+        The widths of the subtree rooted at this node at each level.
 
         **Warning**: `is_tree` must be True to ensure correctness and avoid infinite loops.
 
@@ -855,13 +944,18 @@ class Tree(Generic[T]):
         -------
         dict[int, int]
             A dictionary of widths at each level in the subtree rooted at this node.
-            The keys are the depths (starting from 0) and the values are the widths at that depth.
+            - The keys are the depths (starting from 0).
+            - The values are the widths at that depth.
 
         See Also
         --------
         depth : The depth of the node in the root tree.
         height : The height of the subtree rooted at this node.
+        no_validation : Context manager to temporarily disable tree validation with the `is_tree`
+            property.
         """
+        if getattr(self, "_validate", True) and not self.is_tree:
+            raise InvalidTreeError
 
         width_dict = defaultdict(int)
 
@@ -873,17 +967,48 @@ class Tree(Generic[T]):
 
         return width_dict
 
+    @contextmanager
+    def no_validation(self) -> Generator[Self, None, None]:
+        """
+        Context manager to temporarily disable tree validation with the `is_tree` property. This can
+        be used to save some compute time and avoid repeated validations, e.g., when accessing the
+        `height` and `widths` properties, and comparing trees with `__eq__`.
+
+        Validation will be turned back on when exiting the context, regardless of the previous state
+        before entering the context (and if an exception is raised).
+
+        Yield
+        ------
+        Self
+            The current node with validation disabled.
+        """
+        self._validate = False
+        try:
+            yield self
+        finally:
+            del self._validate
+
     @property
     def is_root(self) -> bool:
         """
-        Returns True if this node is the root of the tree, otherwise False.
+        If the current node is the root of the tree or not.
+
+        Returns
+        -------
+        bool
+            True if the current node is the root of the tree, otherwise False.
         """
         return self.parent is None
 
     @property
     def is_leaf(self) -> bool:
         """
-        Returns True if this node is a leaf node (i.e., it has no children), otherwise False.
+        If the current node is a leaf node (i.e., it has no children).
+
+        Returns
+        -------
+        bool
+            True if the current node is a leaf node (i.e., it has no children), otherwise False.
         """
         return not self.children
 
@@ -908,8 +1033,22 @@ class Tree(Generic[T]):
         return self.forward(*args, **kwargs)
 
     def __eq__(self, value: Self | Any) -> bool:
-        """Checks if this node is the same object or has the same contents (value, index, and
-        children) as the given value."""
+        """
+        Checks if this node is the same object or has the same contents (value, index, and children)
+        as the given value. Basically, checking if the two trees are equivalent.
+
+        Returns
+        -------
+        bool
+            True if this node is the same object or has the same contents (value, index, and
+            children), otherwise False. Both trees must be structurally identical and should be
+            valid trees.
+
+        See Also
+        --------
+        no_validation : Context manager to temporarily disable tree validation with the `is_tree`
+            property.
+        """
         if self is value:
             return True
         if type(value) is not type(self):
@@ -919,6 +1058,8 @@ class Tree(Generic[T]):
         if self.idx != value.idx:
             return False
         if len(self.children) != len(value.children):
+            return False
+        if getattr(self, "_validate", True) and (not self.is_tree or not value.is_tree):
             return False
         return all(c1 == c2 for c1, c2 in zip(self.children, value.children))
 
@@ -992,6 +1133,11 @@ class Tree(Generic[T]):
         Returns the number of nodes in the subtree rooted at this node.
 
         **Warning**: `is_tree` must be True to ensure correctness and avoid infinite loops.
+
+        Returns
+        -------
+        int
+            The number of nodes in the subtree rooted at this node.
         """
         return 1 + sum(len(child) for child in self.children)
 
@@ -1008,6 +1154,11 @@ class Tree(Generic[T]):
         Returns a string representation of the tree node.
 
         The string representation includes the value, index, and the number of children.
+
+        Returns
+        -------
+        str
+            A string representation of the tree node.
         """
         return self.__repr__()
 
@@ -1020,7 +1171,9 @@ class Tree(Generic[T]):
         self, *, plain: Literal[True], stringify: Literal[False] = False
     ) -> list[T]: ...
     @overload
-    def to_list(self, *, plain: bool = False, stringify: Literal[True]) -> list[str]: ...
+    def to_list(
+        self, *, plain: bool = False, stringify: Literal[True]
+    ) -> list[str]: ...
 
     def to_list(
         self, *, plain: bool = False, stringify: bool = False
@@ -1125,8 +1278,6 @@ class Tree(Generic[T]):
         matplotlib.axes.Axes
             The matplotlib Axes with the drawn graph.
         """
-        import textwrap
-
         G = self.to_graph()
 
         depth = max(self.depth, 4)

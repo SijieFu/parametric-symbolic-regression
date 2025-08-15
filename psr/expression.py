@@ -7,16 +7,16 @@ from typing import (
     Callable,
     Generator,
     Generic,
-    Hashable,
     Iterable,
     Literal,
-    Never,
-    overload,
     Self,
     Sequence,
+    TypeAlias,
     TypeVar,
+    overload,
 )
 
+from matplotlib.axes import Axes
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import minimize, OptimizeResult
@@ -27,7 +27,7 @@ from .typing import ArrayLike, Number, ScipyMinimizeOptions
 
 ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray)
 
-ScipyMinimizeFunction = Callable[
+ScipyMinimizeFunction: TypeAlias = Callable[
     [*tuple[Number, ...], ArrayLikeT, ArrayLikeT, ArrayLikeT | None], float
 ]
 
@@ -50,12 +50,19 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         idx: int = 0,
         parent: Self | None = None,
         children: Iterable[Self] | None = None,
-    ):
+    ) -> None:
         super().__init__(value, idx, parent, children)
 
     @property
     def func_unit(self) -> FuncUnit[ArrayLikeT]:
-        """alias for the node value"""
+        """
+        Alias for the node `value` attribute.
+
+        Returns
+        -------
+        FuncUnit[ArrayLikeT]
+            The function unit that represents this node.
+        """
         return self.value
 
     @property
@@ -66,12 +73,36 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         **WARNING**: this number is not updated automatically. It is set manually and may not
         reflect the actual number of delayed constants, if the tree structure of the expression is
         modified without updating this value. Check `reindex_delayed_constants` method to update it.
+
+        Returns
+        -------
+        int
+            The **cached** number of delayed constants in the subtree rooted at this node.
+
+        Notes
+        -----
+        To calculate the number of delayed constant in real time, you can use:
+        >>> len([node for node in expression if node.func_unit.is_delayed])
+        >>> len(expression.delayed_constants)
         """
         return self._num_dcs
 
     @num_delayed_constants.setter
-    def num_delayed_constants(self, value: int):
-        """ """
+    def num_delayed_constants(self, value: int) -> None:
+        """
+        ## Property Setter
+        Set the number of delayed constants in the subtree rooted at this node as cached.
+
+        Parameters
+        ----------
+        value : int
+            The number of delayed constants to set.
+
+        Raises
+        ------
+        ValueError
+            If the number of delayed constants is negative.
+        """
         if value < 0:
             raise ValueError("Number of delayed constants cannot be negative.")
         self._num_dcs = value
@@ -740,7 +771,6 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             list[FuncUnit[ArrayLikeT] | str | Number]
             | list[FuncUnit[ArrayLikeT]]
             | list[str | Number]
-            | list[Never]
         ),
         /,
         *,
@@ -753,7 +783,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
         init: bool = False,
         _is_root: bool = True,
-    ) -> Self | None:
+    ) -> Self:
         """
         Import the expression tree from a **list** of function units or their identities. The list
         should be in depth-first order (DFS).
@@ -764,8 +794,9 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         Parameters
         ----------
         lst : list[FuncUnit[ArrayLikeT] | str | Number] (*mix-and-match supported*)
-            The list of function units or their identities. This parameter **must be a list**. In
-            place changes will apply to the original list that is essential for the import process.
+            The list of function units or their identities. This parameter **must be a non-empty
+            list**. In place changes will apply to the original list that is essential for the
+            import process.
         types : Iterable[type["FuncUnit"]]
             The subclasses of `FuncUnit` to consider **in order** during identification. The first
             match is returned.
@@ -784,12 +815,13 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             > This argument should in general not be used by the user directly.
         Returns
         -------
-        Self | None
-            A new expression tree or None if the new tree is empty.
+        Self
+            A new expression tree
 
         Raises
         ------
         ValueError
+            - If the provided list is empty.
             - If some element in the list cannot be identified as a function unit.
             - If there are unused elements in the list after import and `_is_root` is True.
 
@@ -801,9 +833,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             identities.
         """
         if not lst:
-            if _is_root:
-                raise ValueError("Empty list cannot be imported.")
-            return None
+            raise ValueError("Empty list cannot be imported.")
 
         func_unit = lst.pop(0)
         if not isinstance(func_unit, FuncUnit):
@@ -825,6 +855,11 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             return expression
 
         for _ in range(n_child):
+            if not lst:
+                raise ValueError(
+                    "Not enough elements in the list. "
+                    f"{func_unit!r} needs {n_child} children."
+                )
             child = cls.import_list(
                 lst,
                 types=types,
@@ -832,11 +867,6 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                 init=init,
                 _is_root=False,
             )
-            if child is None:
-                raise ValueError(
-                    "Not enough elements in the list. "
-                    f"{func_unit!r} needs {n_child} children."
-                )
             expression.add_child(child)
 
         if _is_root and lst:
@@ -846,6 +876,22 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         expression.refresh()
         return expression
+
+    def visualize(
+        self,
+        ax: Axes | None = None,
+        with_index: bool = True,
+        with_labels: bool = True,
+        arrows: bool = True,
+        **nxdraw_kwargs: Any,
+    ) -> Axes:
+        return super().visualize(
+            ax=ax,
+            with_index=with_index,
+            with_labels=with_labels,
+            arrows=arrows,
+            **nxdraw_kwargs,
+        )
 
     def __call__(
         self,

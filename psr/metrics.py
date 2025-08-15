@@ -9,8 +9,8 @@ from numpy.typing import NDArray
 from sklearn.metrics import (
     mean_absolute_error,
     mean_squared_error,
-    root_mean_squared_error,
     r2_score,
+    root_mean_squared_error,
 )
 
 Number = int | float | np.int_ | np.float64 | np.integer | np.floating
@@ -19,6 +19,32 @@ ArrayOrNumber = ArrayLike | Number
 
 
 class ScoreFunction(Protocol):
+    """
+    A protocol that defines the interface for a scoring function. This protocol is used to represent
+    a callable object that computes a score based on the true and predicted values, with optional
+    sample weights and additional keyword arguments.
+
+    Methods
+    -------
+    __call__(y_true, y_pred, *, sample_weight=None, **kwargs) -> float : Computes the score given
+        the true values, predicted values, and optional sample weights and additional parameters.
+
+    Parameters
+    ----------
+    y_true : ArrayOrNumber
+        The ground truth values.
+    y_pred : ArrayOrNumber
+        The predicted values.
+    sample_weight : ArrayLike | None, default=None
+        Optional array of weights to apply to individual samples. Defaults to None.
+    **kwargs : Any
+        Additional keyword arguments for the scoring function.
+
+    Returns
+    -------
+    float
+        The computed score as a floating-point number.
+    """
     def __call__(
         self,
         y_true: ArrayOrNumber,
@@ -34,26 +60,6 @@ class Scorer:
     A class to encapsulate the scoring function and its parameters. The `__call__` method allows for
     easy invocation of the scoring function with the provided arguments, and the returned float
     value is always the greater the better.
-
-    Parameters
-    ----------
-    score_func : ScoreFunction
-        The scoring function to use. The signature of the function should match the `ScoreFunction`
-        protocol, which takes the following arguments:
-            - `X`: The predicted values.
-            - `y`: The true values.
-            - `sample_weight`: Optional keyword argument for sample weights.
-        The return value should always be a float. The return value will be further clipped to (low,
-        high) definitions.
-    low : Number | None, default=None (keyword-only)
-        The lower bound for the returned value from the `score_func`.
-    high : Number | None, default=None (keyword-only)
-        The upper bound for the returned value from the `score_func`.
-    nan : Number | None, default=None (keyword-only)
-        The value to use when the returned value from the `score_func` is NaN.
-    greater_is_better : bool, default=True (keyword-only)
-        Whether a greater score is better. If False, the score will be negated. Note that `low`,
-        `high`, and `nan` definitions are **not** dependent on `greater_is_better`.
     """
 
     def __init__(
@@ -64,7 +70,30 @@ class Scorer:
         high: Number | None = None,
         nan: Number | None = None,
         greater_is_better: bool = True,
-    ):
+    ) -> None:
+        """
+        Initialize the Scorer with the given parameters.
+
+        Parameters
+        ----------
+        score_func : ScoreFunction
+            The scoring function to use. The signature of the function should match the
+            `ScoreFunction` protocol, which takes the following arguments:
+                - `X`: The predicted values.
+                - `y`: The true values.
+                - `sample_weight`: Optional keyword argument for sample weights.
+            The return value should always be a float. The return value will be further clipped to
+            (low, high) definitions.
+        low : Number | None, default=None (keyword-only)
+            The lower bound for the returned value from the `score_func`.
+        high : Number | None, default=None (keyword-only)
+            The upper bound for the returned value from the `score_func`.
+        nan : Number | None, default=None (keyword-only)
+            The value to use when the returned value from the `score_func` is NaN.
+        greater_is_better : bool, default=True (keyword-only)
+            Whether a greater score is better. If False, the score will be negated. Note that `low`,
+            `high`, and `nan` definitions are **not** dependent on `greater_is_better`.
+        """
         self.score_func = score_func
         self.low = low
         self.high = high

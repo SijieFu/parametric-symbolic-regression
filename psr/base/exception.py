@@ -11,12 +11,16 @@ class InvalidTreeError(Exception):
     with an in-degree of at most 1 for each node, meaning each node can have
     at most one parent.
 
-    Parameters
-    ----------
-    msg : str | None, default=None
-        The error message to display. If None, a default message will be used.
     """
 
     def __init__(self, msg: str | None = None):
+        """
+        Initializes the InvalidTreeError with a custom error message.
+
+        Parameters
+        ----------
+        msg : str | None, default=None
+            The error message to display. If None, a default message will be used.
+        """
         msg = msg or "Not a valid tree/arborescence."
         super().__init__(msg)

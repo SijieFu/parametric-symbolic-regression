@@ -21,17 +21,17 @@ import re
 from typing import (
     Any,
     Callable,
-    final,
     Generic,
     Hashable,
     Iterable,
     Literal,
     NoReturn,
-    overload,
     Self,
     Sequence,
     Type,
     TypeVar,
+    final,
+    overload,
 )
 import warnings
 
@@ -116,6 +116,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
     @name.setter
     def name(self, new_name: str) -> None:
         """
+        ## Property Setter
         Set the name/representation of the function unit.
 
         Parameters
@@ -166,13 +167,14 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         return self._arity
 
     @arity.setter
-    def arity(self, value: int) -> None:
+    def arity(self, new_arity: int) -> None:
         """
+        ## Property Setter
         Set the arity of the function unit.
 
         Parameters
         ----------
-        value : int
+        new_arity : int
             The arity of the function unit. This should be a non-negative integer.
 
         Raises
@@ -184,12 +186,12 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         if self.is_immutable and hasattr(self, "_arity"):
             raise self.mutation_error
 
-        if not isinstance(value, int) or value < 0:
+        if not isinstance(new_arity, int) or new_arity < 0:
             raise ValueError(
-                f"Invalid {self.__class__.__name__} function unit arity: {value}. "
+                f"Invalid {self.__class__.__name__} function unit arity: {new_arity}. "
                 "Arity must be a non-negative integer."
             )
-        self._arity = value
+        self._arity = new_arity
 
     @property
     def weight(self) -> float:
@@ -211,6 +213,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
     @weight.setter
     def weight(self, new_weight: int | float) -> None:
         """
+        ## Property Setter
         Set the weight/priority of the function unit.
 
         Parameters
@@ -1076,6 +1079,7 @@ class IndexedFuncUnit(ABC):
     @prefix.setter
     def prefix(self, value: str) -> NoReturn:
         """
+        ## Property Setter
         Set the prefix name for the indexed function unit.
 
         **Illegal Operation**: The prefix of an indexed function unit cannot be changed from an
@@ -1226,55 +1230,6 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
     Note that singleton mode is implemented for operations with the same name, so creating an
     operation with an existing name will return the existing instance unless `overwrite=True` is
     passed.
-
-    Parameters
-    ----------
-    name : str
-        The name of the operation. The name must be a valid Python identifier.
-    arity : int
-        The number of arguments the operation takes. This is used to validate the number of
-        arguments passed to the operation during evaluation.
-    operation : Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number]
-        A callable that takes any number of arguments and returns a value of type T/int/float. For
-        example, a callable that takes two arguments and returns their sum.
-
-        - The callable must have `**kwargs` to allow for flexible argument passing.
-        - The callable must be serializable using `pickle`, which means it cannot be a lambda
-        function or a nested function. If you need to use a lambda function, you can serialize it
-        using `dill` or `cloudpickle` to ensure it can be pickled and unpickled correctly.
-    formatter : Formatter | tuple[str, Sequence[bool], bool]
-        A template/formatter for the operation, used for formatting the mathematical expression that
-        uses this operation.
-
-        See the `Formatter` class in `~.base.formatter.Formatter` for more details. If a tuple is
-        provided, it should contain:
-        - `template: str`: The template string to use for formatting.
-        - `protection_rules: Sequence[bool]`: The protection rules to apply to the formatted string.
-        - `needs_protection: bool`: Whether the formatted string needs protection.
-    singleton : bool, default=True (keyword-only)
-        Whether to create a singleton instance of the operation. If True, the operation will be
-        stored in the class-level dictionary of instances. If False, a new instance will be
-        created each time, which is not recommended in most cases.
-    overwrite : bool, default=False (keyword-only)
-        Whether to overwrite an existing operation with the same name. If False and an operation
-        with the same name already exists, the existing operation will be returned. Any provided
-        parameters will be ignored.
-        - Only applicable when `singleton` is set to True.
-        - Only used in instantiation (`__new__`); ignored in `__init__`.
-    weight : int | float, default=1. (keyword-only)
-        The weight of the operation in all `Operation` instances. This is used for randomization
-        purposes in the genetic programming process for symbolic regression.  Should be
-        non-negative.
-
-    Raises
-    ------
-    RuntimeError
-        - If the instance could not be created.
-    ValueError
-        - If the name is not a valid Python identifier.
-        - If the operation is not callable.
-        - If the operation does not have at least `arity` arguments.
-        - If the operation is not serializable using `pickle`.
     """
 
     @property
@@ -1295,6 +1250,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         formatter: Formatter | tuple[str, Iterable[bool], bool],
         singleton: bool = True,
         overwrite: bool = False,
+        no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> Self:
         """
@@ -1309,10 +1265,11 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             return super().__new__(cls)
 
         if (instance := cls.get_instance(name)) and not overwrite:
-            warnings.warn(
-                f"Operation '{name}' already exists. Returning existing instance. "
-                "The input parameters are ignored. Use `overwrite=True` for updating."
-            )
+            if not no_warning:
+                warnings.warn(
+                    f"Operation '{name}' already exists. Returning existing instance. "
+                    "The input parameters are ignored. Use `overwrite=True` for updating."
+                )
             return instance
 
         instance = super().__new__(cls)
@@ -1333,12 +1290,66 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         formatter: Formatter | tuple[str, Sequence[bool], bool],
         singleton: bool = True,
         overwrite: bool = False,
+        no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> None:
         """
         Initialize the operation with a callable that defines the operation's behavior. Note that
         singleton mode is implemented for operations with the same name, so creating an operation
         with an existing name will return the existing instance unless `overwrite=True` is passed.
+
+        Parameters
+        ----------
+        name : str
+            The name of the operation. The name must be a valid Python identifier.
+        arity : int
+            The number of arguments the operation takes. This is used to validate the number of
+            arguments passed to the operation during evaluation. This should be at least 1.
+        operation : Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number]
+            A callable that takes any number of arguments and returns a value of type T/int/float.
+            For example, a callable that takes two arguments and returns their sum.
+
+            - The callable must have `**kwargs` to allow for flexible argument passing.
+            - The callable must be serializable using `pickle`, which means it cannot be a lambda
+            function or a nested function. If you need to use a lambda function, you can serialize
+            it using `dill` or `cloudpickle` to ensure it can be pickled and unpickled correctly.
+        formatter : Formatter | tuple[str, Sequence[bool], bool]
+            A template/formatter for the operation, used for formatting the mathematical expression
+            that uses this operation.
+
+            See the `Formatter` class in `~.base.formatter.Formatter` for more details. If a tuple
+            is provided, it should contain:
+            - `template: str`: The template string to use for formatting.
+            - `protection_rules: Sequence[bool]`: The protection rules to apply to the formatted
+            string.
+            - `needs_protection: bool`: Whether the formatted string needs protection.
+        singleton : bool, default=True (keyword-only)
+            Whether to create a singleton instance of the operation. If True, the operation will be
+            stored in the class-level dictionary of instances. If False, a new instance will be
+            created each time, which is not recommended in most cases.
+        overwrite : bool, default=False (keyword-only)
+            Whether to overwrite an existing operation with the same name. If False and an operation
+            with the same name already exists, the existing operation will be returned. Any provided
+            parameters will be ignored.
+            - Only applicable when `singleton` is set to True.
+            - Only used in instantiation (`__new__`); ignored in `__init__`.
+        no_warning : bool, default=False (keyword-only)
+            Whether to suppress warnings about existing operation with the same name, in which case,
+            the input parameter may be ignored when `overwrite=False`.
+        weight : int | float, default=1. (keyword-only)
+            The weight of the operation in all `Operation` instances. This is used for randomization
+            purposes in the genetic programming process for symbolic regression.  Should be
+            non-negative.
+
+        Raises
+        ------
+        RuntimeError
+            - If the instance could not be created.
+        ValueError
+            - If the name is not a valid Python identifier.
+            - If the operation is not callable.
+            - If the operation does not have at least `arity` arguments.
+            - If the operation is not serializable using `pickle`.
         """
         if hasattr(self, "_name"):
             # the instance was initialized before
@@ -1372,6 +1383,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
     @name.setter
     def name(self, new_name: str) -> None:
         """
+        ## Property Setter
         Set the name of the operation. Typically, name should only be set during initialization.
 
         Parameters
@@ -1411,6 +1423,42 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         self._name = new_name
 
     @property
+    def arity(self) -> int:
+        """
+        Get the arity (number of arguments) of the operation.
+
+        Returns
+        -------
+        int
+            The arity of the operation.
+        """
+        return self._arity
+
+    @arity.setter
+    def arity(self, new_arity: int) -> None:
+        """
+        ## Property Setter
+        Set the arity (number of arguments) of the operation.
+
+        Parameters
+        ----------
+        new_arity : int
+            The new arity of the operation. This must be a positive integer.
+
+        Raises
+        ------
+        ValueError
+            If the new arity is not a positive integer.
+        """
+        if new_arity <= 0:
+            raise ValueError(
+                f"Invalid {self.__class__.__name__} arity: {new_arity}. "
+                "Must be a positive integer."
+            )
+
+        self._arity = new_arity
+
+    @property
     def operation(
         self,
     ) -> Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number]:
@@ -1429,6 +1477,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         self, value: Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number]
     ) -> None:
         """
+        ## Property Setter
         Set the operation callable.
 
         Parameters
@@ -1674,39 +1723,6 @@ class Variable(
 
     Note that singleton mode is used for variables with the same name, so creating a duplicate
     variable with the same variable index will return the existing instance.
-
-    Parameters
-    ----------
-    index : int
-        The index of the variable in the input data array.
-    prefix : str | None
-        The **prefix** name of variables. All variables share the same prefix. A variable will have
-        a name formatted as "{prefix}{index+1}" where `{index}` is the variable's `index`, unless a
-        specified `name` is provided.
-        - If None, the default prefix will be used with no update (original default is `X`).
-        - If string, the prefix must be a valid Python identifier, preferably just a single
-        uppercase letter. This will change the default prefix for **all** variables, including those
-        created in the past and future.
-    name : str | None
-        The name of the variable. If None, a default name using the prefix will be generated. The
-        name must be a valid Python identifier, if provided.
-
-        **Note**: For custom variable names, you need to make sure that different variables are
-        not created with the same name. Otherwise, this could cause ambiguity in an expression.
-    singleton : bool, default=True (keyword-only)
-        Whether to enable singleton mode for the variable. If True, the variable will be stored
-        in the class-level dictionary of instances. If False, a new instance will be created each
-        time the variable is instantiated, which is not recommended in most cases.
-    overwrite : bool, default=False (keyword-only)
-        Whether to overwrite an existing variable with the same `index`. If False and a variable
-        with the same `index` already exists, the existing variable will be returned. Any provided
-        parameters will be ignored.
-
-        Only used in instantiation (`__new__`); ignored in `__init__`.
-    weight : int | float, default=1. (keyword-only)
-        The weight of the variable in all `Variable` instances. This is used for randomization
-        purposes in the genetic programming process for symbolic regression.  Should be
-        non-negative.
     """
 
     @property
@@ -1726,6 +1742,7 @@ class Variable(
         name: str | None = None,
         singleton: bool = True,
         overwrite: bool = False,
+        no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> Self:
         """
@@ -1740,10 +1757,11 @@ class Variable(
             return super().__new__(cls)
 
         if (instance := cls.get_instance(index)) and not overwrite:
-            warnings.warn(
-                f"Variable with index '{index}' already exists. Returning existing instance. "
-                "The input parameters are ignored. Use `overwrite=True` for updating."
-            )
+            if not no_warning:
+                warnings.warn(
+                    f"Variable with index '{index}' already exists. Returning existing instance. "
+                    "The input parameters are ignored. Use `overwrite=True` for updating."
+                )
             return instance
 
         instance = super().__new__(cls)
@@ -1759,10 +1777,47 @@ class Variable(
         name: str | None = None,
         singleton: bool = True,
         overwrite: bool = False,
+        no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> None:
         """
         Initialize the variable with its index.
+
+        Parameters
+        ----------
+        index : int
+            The index of the variable in the input data array.
+        prefix : str | None
+            The **prefix** name of variables. All variables share the same prefix. A variable will
+            have a name formatted as "{prefix}{index+1}" where `{index}` is the variable's `index`,
+            unless a specified `name` is provided.
+            - If None, the default prefix will be used with no update (original default is `X`).
+            - If string, the prefix must be a valid Python identifier, preferably just a single
+            uppercase letter. This will change the default prefix for **all** variables, including
+            those created in the past and future.
+        name : str | None
+            The name of the variable. If None, a default name using the prefix will be generated.
+            The name must be a valid Python identifier, if provided.
+
+            **Note**: For custom variable names, you need to make sure that different variables are
+            not created with the same name. Otherwise, this could cause ambiguity in an expression.
+        singleton : bool, default=True (keyword-only)
+            Whether to enable singleton mode for the variable. If True, the variable will be stored
+            in the class-level dictionary of instances. If False, a new instance will be created
+            each time the variable is instantiated, which is not recommended in most cases.
+        overwrite : bool, default=False (keyword-only)
+            Whether to overwrite an existing variable with the same `index`. If False and a variable
+            with the same `index` already exists, the existing variable will be returned. Any
+            provided parameters will be ignored.
+
+            Only used in instantiation (`__new__`); ignored in `__init__`.
+        no_warning : bool, default=False (keyword-only)
+            Whether to suppress warnings about existing variable with the same index, in which case,
+            the input parameter may be ignored when `overwrite=False`.
+        weight : int | float, default=1. (keyword-only)
+            The weight of the variable in all `Variable` instances. This is used for randomization
+            purposes in the genetic programming process for symbolic regression.  Should be
+            non-negative.
         """
         if hasattr(self, "_name"):
             # the instance was initialized before
@@ -1793,6 +1848,7 @@ class Variable(
     @index.setter
     def index(self, value: int) -> None:
         """
+        ## Property Setter
         Set the index of the variable in the input data array.
 
         Parameters
@@ -1843,6 +1899,7 @@ class Variable(
     @name.setter
     def name(self, new_name: str | None) -> None:
         """
+        ## Property Setter
         Set the name of the variable.
 
         Parameters
@@ -1883,8 +1940,9 @@ class Variable(
         return 0
 
     @arity.setter
-    def arity(self, value: int) -> NoReturn:
+    def arity(self, new_arity: int) -> NoReturn:
         """
+        ## Property Setter
         Not allowed: variables should always have an arity of 0.
 
         Raises
@@ -2056,33 +2114,6 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
     Note that constant values are singletons, meaning that there is only one instance of a constant
     for each unique value. The value itself must be hashable and immutable to be used as keys
     in a dictionary.
-
-    Parameters
-    ----------
-    value : Number
-        The value of the constant. Must be hashable. Compatible types include `int` and `float`. The
-        value must be finite.
-    name : str | None, default=None
-        The string representation of the constant's name. If None, the name will be set to the
-        string representation of the constant's `value`. The name is not required to be a valid
-        Python identifier.
-    needs_protection : bool, default=False
-        Whether the constant value needs to be protected with parentheses when formatted. For
-        example, if the `name` is a mathematical expression `1 + e`, it should be protected with
-        parentheses to ensure correct evaluation order.
-    singleton : bool, default=True (keyword-only)
-        Whether to enable singleton mode for the constant. If True, the constant will be stored
-        in the class-level dictionary of instances. If False, a new instance will be created each
-        time the constant is instantiated, which is not recommended in most cases.
-    overwrite : bool, default=False (keyword-only)
-        Whether to overwrite an existing constant with the same value. If False and an operation
-        with the same name already exists, the existing operation will be returned. Any provided
-        parameters will be ignored.
-
-        Only used in instantiation (`__new__`); ignored in `__init__`.
-    weight : int | float, default=1. (keyword-only)
-        The weight of the constant in all `Constant` instances. This is used for randomization
-        purposes in the genetic programming process for symbolic regression. Should be non-negative.
     """
 
     @property
@@ -2102,6 +2133,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         needs_protection: bool = False,
         singleton: bool = True,
         overwrite: bool = False,
+        no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> Self:
         """
@@ -2117,10 +2149,11 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
 
         instance = cls.get_instance(value, None)
         if instance is not None and not overwrite:
-            warnings.warn(
-                f"Constant with value {value} already exists. Returning existing instance. "
-                "The input parameters are ignored. Use `overwrite=True` for updating."
-            )
+            if not no_warning:
+                warnings.warn(
+                    f"Constant with value {value} already exists. Returning existing instance. "
+                    "The input parameters are ignored. Use `overwrite=True` for updating."
+                )
             return instance
 
         instance = super().__new__(cls)
@@ -2136,10 +2169,42 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         needs_protection: bool = False,
         singleton: bool = True,
         overwrite: bool = False,
+        no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> None:
         """
         Initialize the constant with its value.
+
+        Parameters
+        ----------
+        value : Number
+            The value of the constant. Must be hashable. Compatible types include `int` and `float`.
+            The value must be finite.
+        name : str | None, default=None
+            The string representation of the constant's name. If None, the name will be set to the
+            string representation of the constant's `value`. The name is not required to be a valid
+            Python identifier.
+        needs_protection : bool, default=False
+            Whether the constant value needs to be protected with parentheses when formatted. For
+            example, if the `name` is a mathematical expression `1 + e`, it should be protected with
+            parentheses to ensure correct evaluation order.
+        singleton : bool, default=True (keyword-only)
+            Whether to enable singleton mode for the constant. If True, the constant will be stored
+            in the class-level dictionary of instances. If False, a new instance will be created
+            each time the constant is instantiated, which is not recommended in most cases.
+        overwrite : bool, default=False (keyword-only)
+            Whether to overwrite an existing constant with the same value. If False and an operation
+            with the same name already exists, the existing operation will be returned. Any provided
+            parameters will be ignored.
+
+            Only used in instantiation (`__new__`); ignored in `__init__`.
+        no_warning : bool, default=False (keyword-only)
+            Whether to suppress warnings about existing constant with the same value, in which case,
+            the input parameter may be ignored when `overwrite=False`.
+        weight : int | float, default=1. (keyword-only)
+            The weight of the constant in all `Constant` instances. This is used for randomization
+            purposes in the genetic programming process for symbolic regression. Should be
+            non-negative.
         """
         if hasattr(self, "_name"):
             # the instance was initialized before
@@ -2169,6 +2234,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
     @name.setter
     def name(self, new_name: str | None) -> None:
         """
+        ## Property Setter
         Set the name of the constant.
 
         Parameters
@@ -2207,6 +2273,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
     @value.setter
     def value(self, new_value: Number) -> None:
         """
+        ## Property Setter
         Set the value of the constant.
 
         Parameters
@@ -2255,8 +2322,9 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         return 0
 
     @arity.setter
-    def arity(self, value: int) -> NoReturn:
+    def arity(self, new_arity: int) -> NoReturn:
         """
+        ## Property Setter
         Not allowed: constants should always have an arity of 0.
 
         Raises
@@ -2265,6 +2333,33 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             Always raises a ValueError since the arity of a constant cannot be changed.
         """
         raise ValueError("Arity of a constant cannot be changed.")
+
+    @property
+    def needs_protection(self) -> bool:
+        """
+        Check if the `name` of the constant needs protection when formatting the expression. The
+        default `name` compiled from `value` should not need protection. Custom names may need
+        protection with brackets.
+
+        Returns
+        -------
+        bool
+            Whether the constant needs protection when formatting the expression.
+        """
+        return self._needs_protection
+
+    @needs_protection.setter
+    def needs_protection(self, value: bool) -> None:
+        """
+        ## Property Setter
+        Set the protection status of the constant.
+
+        Parameters
+        ----------
+        value : bool
+            Whether the constant needs protection when formatting the expression.
+        """
+        self._needs_protection = value
 
     def evaluate(
         self, *args: Any, X: Any = None, C: Any = None, **kwargs: Any
@@ -2449,7 +2544,7 @@ class DelayedConstant(
     examples and parameters for more details. (You can directly use `DelayedConstant` with the
     defaults, as well.)
 
-    **See the subclassing examples below.**
+    **See the subclassing parameters and examples below.**
 
     Parameters
     ----------
@@ -2612,6 +2707,7 @@ class DelayedConstant(
     @index.setter
     def index(self, new_index: int | None) -> None:
         """
+        ## Property Setter
         Set the index of the delayed constant.
 
         Parameters
@@ -2647,6 +2743,7 @@ class DelayedConstant(
     @name.setter
     def name(self, new_name: str) -> NoReturn:
         """
+        ## Property Setter
         Illegal operation. The name of a delayed constant is automatically compiled with the prefix
         for the class (and the index). Only the prefix can be updated, which can be done with the
         prefix setter `self.prefix = <new_prefix>`.
@@ -2679,8 +2776,9 @@ class DelayedConstant(
         return 0
 
     @arity.setter
-    def arity(self, value: int) -> NoReturn:
+    def arity(self, new_arity: int) -> NoReturn:
         """
+        ## Property Setter
         Not allowed: delayed constants should always have an arity of 0.
 
         Raises
@@ -2705,6 +2803,7 @@ class DelayedConstant(
     @weight.setter
     def weight(self, new_weight: int | float) -> None:
         """
+        ## Property Setter
         Set the weight of the delayed constant. This will set the weight for the class attribute.
 
         Parameters
@@ -2736,6 +2835,7 @@ class DelayedConstant(
     @initial_guess.setter
     def initial_guess(self, value: Number) -> NoReturn:
         """
+        ## Property Setter
         Set the initial guess for the delayed constant.
 
         **Illegal operation**: The initial guess is a class attribute fixed at class creation. It
@@ -2767,6 +2867,7 @@ class DelayedConstant(
     @bounds.setter
     def bounds(self, value: tuple[Number | None, Number | None]) -> NoReturn:
         """
+        ## Property Setter
         Set the bounds for the delayed constant.
 
         **Illegal operation**: The bounds are a class attribute fixed at class creation. They cannot
@@ -2822,6 +2923,7 @@ class DelayedConstant(
     @fitted_value.setter
     def fitted_value(self, value: Number | None) -> None:
         """
+        ## Property Setter
         Set the fitted value of the delayed constant.
 
         Parameters

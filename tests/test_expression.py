@@ -2,9 +2,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from psr import Expression
-from tests.test_utils import (
-    Add, Sub, Mul, X1, X2, C1, One
-)
+from tests.test_utils import Add, Sub, Mul, X1, X2, C1, One
 
 
 def test_expression_basics():
@@ -58,6 +56,14 @@ def test_expression_import_export():
     assert isinstance(
         expression_1, Expression
     ), "Import should return an Expression object"
+
+    # check if the imported expression is correct
+    answer = 3.14159
+    X = np.random.random((10, 2))
+    y = X[:, 1] + answer + 1
+    assert np.allclose(
+        y, expression_1(X, C=[answer, 0.0])
+    ), "Imported expression is arithmetically incorrect"
 
     lst_export = expression_1.export_list()
     assert lst == lst_export, f"Exported list does not match the original: {lst_export}"

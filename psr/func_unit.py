@@ -1,12 +1,13 @@
 """ """
 
 from itertools import zip_longest
-from typing import Literal, overload, Sequence
+from typing import Any, Literal, Sequence, TypeAlias, overload
 
 import numpy as np
 from numpy.typing import NDArray
+
 from .base import Operation, Variable, Constant, DelayedConstant
-from .typing import Number
+from .typing import Number, OperationOptions
 
 NDArrayOrNumber = NDArray | float
 
@@ -323,20 +324,6 @@ sqrt = Operation(
 )
 
 
-OperationOptions = Literal[
-    "add",
-    "sub",
-    "mul",
-    "div",
-    "square",
-    "pow",
-    "neg",
-    "abs",
-    "reciprocal",
-    "log",
-    "exp",
-    "sqrt",
-]
 builtin_operations: dict[OperationOptions, Operation] = {
     "add": add,
     "sub": sub,
@@ -357,25 +344,25 @@ builtin_operations: dict[OperationOptions, Operation] = {
 def get_operations(
     names: OperationOptions,
     weights: Sequence[int | float | None] | None = None,
-) -> Operation: ...
+) -> Operation[NDArray]: ...
 @overload
 def get_operations(
-    names: Sequence[OperationOptions],
+    names: Sequence[OperationOptions] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> list[Operation]: ...
+) -> list[Operation[NDArray]]: ...
 
 
 def get_operations(
-    names: OperationOptions | Sequence[OperationOptions],
+    names: OperationOptions | Sequence[OperationOptions] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> Operation | list[Operation]:
+) -> Operation[NDArray] | list[Operation[NDArray]]:
     """
     Get a list of built-in operations by their names and modify their weights.
 
     Parameters
     ----------
-    names : OperationOptions | Sequence[OperationOptions]
-        The names of the operations to retrieve.
+    names : OperationOptions | Sequence[OperationOptions] | None
+        The names of the operations to retrieve. If None, all operations will be retrieved.
     weights : Sequence[int | float | None] | None
         The weights to set the operations.
 
@@ -385,7 +372,7 @@ def get_operations(
 
     Returns
     -------
-    Operation | list[Operation]
+    Operation[NDArray] | list[Operation[NDArray]]
         The requested operation(s).
 
     Raises
@@ -393,6 +380,9 @@ def get_operations(
     ValueError
         If no operation names are provided.
     """
+    if names is None:
+        return list(builtin_operations.values())
+
     return_single = False
     if isinstance(names, str):
         names = [names]
@@ -426,7 +416,14 @@ def get_variables(
     no_span: Literal[False] = False,
     names: str | Sequence[str | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> list[Variable]: ...
+) -> list[Variable[NDArray]]: ...
+@overload
+def get_variables(
+    indices: Sequence[int],
+    no_span: bool = False,
+    names: str | Sequence[str | None] | None = None,
+    weights: Sequence[int | float | None] | None = None,
+) -> list[Variable[NDArray]]: ...
 
 
 def get_variables(
@@ -434,7 +431,7 @@ def get_variables(
     no_span: bool = False,
     names: str | Sequence[str | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> Variable | list[Variable]:
+) -> Variable[NDArray] | list[Variable[NDArray]]:
     """
     Get a list of variables by their indices and modify their names/weights.
 
@@ -466,7 +463,7 @@ def get_variables(
 
     Returns
     -------
-    Variable | list[Variable]
+    Variable[NDArray] | list[Variable[NDArray]]
         The requested variable(s).
 
     Raises
@@ -486,7 +483,7 @@ def get_variables(
     if n == 0:
         raise ValueError("At least one variable index must be specified.")
 
-    vars = [Variable(idx) for idx in indices]
+    vars = [Variable(idx, no_warning=True) for idx in indices]
 
     if names is None:
         names = []
@@ -514,32 +511,40 @@ def get_variables(
 def get_constants(
     values: Number,
     names: Sequence[str | None] | None = None,
+    protections: Sequence[bool | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> Constant: ...
+) -> Constant[NDArray]: ...
 @overload
 def get_constants(
     values: Sequence[Number],
     names: Sequence[str | None] | None = None,
+    protections: Sequence[bool | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> list[Constant]: ...
+) -> list[Constant[NDArray]]: ...
 
 
 def get_constants(
     values: Number | Sequence[Number],
     names: Sequence[str | None] | None = None,
+    protections: Sequence[bool | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> Constant | list[Constant]:
+) -> Constant[NDArray] | list[Constant[NDArray]]:
     """
     Get a list of constants by their values.
 
     Parameters
     ----------
     values : Number | Sequence[Number]
-        The values of the constants to retrieve/initalize.
+        The value(s) of the constants(s) to retrieve/initalize.
     names : Sequence[str | None] | None
         The names to assign to the constants. Typically, the names should be automatically generated
         as the string representations of the values. Make sure you understand the implications if
         providing custom names.
+    protections : Sequence[bool | None] | None
+        For the provided names, whether they need to be protected when formatting the expression.
+        In most cases, you should not use names such as `1 + e` to represent a constant value, which
+        needs to be protected with brackets in mathematical expressions. Round `1 + e` to a float
+        and use the default name instead (recommended).
     weights : Sequence[int | float | None] | None
         The weights to assign to the constants.
 
@@ -549,7 +554,7 @@ def get_constants(
 
     Returns
     -------
-    Constant | list[Constant]
+    Constant[NDArray] | list[Constant[NDArray]]
         The requested constants.
 
     Raises
@@ -562,16 +567,19 @@ def get_constants(
         values = [values]
         return_single = True
 
-    cs = [Constant(val) for val in values]
+    cs = [Constant(val, no_warning=True) for val in values]
     n = len(cs)
     if n == 0:
         raise ValueError("At least one value must be specified.")
 
     names = [] if names is None else names[:n]
+    protections = [] if protections is None else protections[:n]
     weights = [] if weights is None else weights[:n]
-    for c, name, weight in zip_longest(cs, names, weights):
+    for c, name, protection, weight in zip_longest(cs, names, protections, weights):
         if name is not None:
             c.name = name
+            if protection is not None:
+                c.needs_protection = protection
         if weight is not None:
             c.weight = weight
 
@@ -580,19 +588,23 @@ def get_constants(
 
 # method 1: explicit subclass creation with subclassing parameters
 class DelayedConstantPos(
-    DelayedConstant, prefix="C_p", initial_guess=1.0, bounds=(0, None), weight=1.0
+    DelayedConstant[NDArray],
+    prefix="C_p",
+    initial_guess=1.0,
+    bounds=(0, None),
+    weight=1.0,
 ):
     pass
 
 
 # method 2: built-in subclass creation with the class method
-DelayedConstantNeg = DelayedConstant.create_subclass(
+DelayedConstantNeg = DelayedConstant[NDArray].create_subclass(
     "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0), weight=1.0
 )
-DelayedConstantReal = DelayedConstant  # alias for real-valued constants
-DelayedConstantOptions = Literal["C", "C_p", "C_n"] | str
+DelayedConstantReal = DelayedConstant[NDArray]  # alias for real-valued constants
 
-SequenceOfDelayedConstantOptions = (
+DelayedConstantOptions: TypeAlias = Literal["C", "C_p", "C_n"] | str
+SequenceOfDelayedConstantOptions: TypeAlias = (
     list[DelayedConstantOptions]
     | tuple[DelayedConstantOptions]
     | set[DelayedConstantOptions]
@@ -604,18 +616,18 @@ SequenceOfDelayedConstantOptions = (
 def get_delayed_constants(
     prefixes: DelayedConstantOptions,
     weights: Sequence[int | float | None] | None = None,
-) -> DelayedConstant: ...
+) -> DelayedConstant[NDArray]: ...
 @overload
 def get_delayed_constants(
     prefixes: SequenceOfDelayedConstantOptions,
     weights: Sequence[int | float | None] | None = None,
-) -> list[DelayedConstant]: ...
+) -> list[DelayedConstant[NDArray]]: ...
 
 
 def get_delayed_constants(
     prefixes: DelayedConstantOptions | SequenceOfDelayedConstantOptions,
     weights: Sequence[int | float | None] | None = None,
-) -> DelayedConstant | list[DelayedConstant]:
+) -> DelayedConstant[NDArray] | list[DelayedConstant[NDArray]]:
     """
     Get a list of delayed constants by their prefixes and modify their weights. You must create
     subclasses of `DelayedConstant` first if you have custom implementations other than the built-in
@@ -642,7 +654,7 @@ def get_delayed_constants(
 
     Returns
     -------
-    DelayedConstant | list[DelayedConstant]
+    DelayedConstant[NDArray] | list[DelayedConstant[NDArray]]
         The requested delayed constants.
 
     Raises

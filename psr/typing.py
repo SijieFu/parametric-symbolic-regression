@@ -2,13 +2,23 @@
 typing
 """
 
-from typing import Any, Callable, Literal, Protocol, Self, Sequence, TypedDict
+from typing import (
+    Any,
+    Callable,
+    Literal,
+    Protocol,
+    Self,
+    Sequence,
+    TypeAlias,
+    TypedDict,
+)
 
+import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize._constraints import LinearConstraint, NonlinearConstraint
+from scipy.optimize import LinearConstraint, NonlinearConstraint
 
 # for now, Number only represent real values; complex values are not supported
-Number = int | float
+Number: TypeAlias = int | float
 
 
 class _ArrayLike(Protocol):
@@ -16,11 +26,35 @@ class _ArrayLike(Protocol):
 
     def __len__(self) -> int: ...
 
-    @property
-    def shape(self) -> Sequence[int]: ...
+    # @property
+    # def shape(self) -> Sequence[int]: ...
 
 
-ArrayLike = _ArrayLike | NDArray
+ArrayLike: TypeAlias = _ArrayLike | NDArray
+RngGeneratorSeed: TypeAlias = (
+    int
+    | Sequence[int]
+    | None
+    | np.random.SeedSequence
+    | np.random.BitGenerator
+    | np.random.Generator
+    | np.random.RandomState
+)
+
+OperationOptions: TypeAlias = Literal[
+    "add",
+    "sub",
+    "mul",
+    "div",
+    "square",
+    "pow",
+    "neg",
+    "abs",
+    "reciprocal",
+    "log",
+    "exp",
+    "sqrt",
+]
 
 
 class _ScipyConstraintA(TypedDict, total=True):
@@ -37,7 +71,9 @@ class _ScipyConstraintCombined(_ScipyConstraintA, _ScipyConstraintB):
     pass
 
 
-_ScipyConstraint = LinearConstraint | NonlinearConstraint | _ScipyConstraintCombined
+_ScipyConstraint: TypeAlias = (
+    LinearConstraint | NonlinearConstraint | _ScipyConstraintCombined
+)
 
 
 class _ScipyMinimizeOptions(TypedDict, total=False):
@@ -54,3 +90,8 @@ class ScipyMinimizeOptions(TypedDict, total=False):
     tol: float | None
     options: _ScipyMinimizeOptions | None
     callback: Callable | None
+
+
+PSRCollectionOptions: TypeAlias = Literal[
+    "operations", "variables", "constants", "delayed_constants"
+]
