@@ -25,7 +25,9 @@ patterns may emerge across different experiments or observations.
 __version__ = "0.1.0"
 
 from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
-from .expression import Expression
+from .collection import PSRCollection
+from .config import Config
+from .expression import Expression, ExpressionBuilder, ExpressionTracker
 from .func_unit import DelayedConstantReal, DelayedConstantPos, DelayedConstantNeg
 from .func_unit import (
     get_operations,
@@ -33,6 +35,7 @@ from .func_unit import (
     get_constants,
     get_delayed_constants,
 )
+from .metrics import Scorer, get_scorer
 
 __all__ = [
     "Tree",
@@ -41,7 +44,11 @@ __all__ = [
     "Variable",
     "Constant",
     "DelayedConstant",
+    "PSRCollection",
+    "Config",
     "Expression",
+    "ExpressionBuilder",
+    "ExpressionTracker",
     "DelayedConstantReal",
     "DelayedConstantPos",
     "DelayedConstantNeg",
@@ -49,4 +56,6 @@ __all__ = [
     "get_variables",
     "get_constants",
     "get_delayed_constants",
+    "Scorer",
+    "get_scorer",
 ]

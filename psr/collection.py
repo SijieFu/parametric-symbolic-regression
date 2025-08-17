@@ -3,6 +3,7 @@ module for implementing collection of things, e.g., function units, and, collect
 units
 """
 
+from collections import defaultdict
 from contextlib import contextmanager
 from functools import wraps
 from typing import (
@@ -40,7 +41,7 @@ from .typing import (
     PSRCollectionOptions,
     RngGeneratorSeed,
 )
-from .utils import _no_quote_str
+from .utils import _noquote_str
 
 KeyT = TypeVar("KeyT", bound=Hashable)
 ValueT = TypeVar("ValueT")
@@ -56,7 +57,7 @@ FuncUnitTypes: TypeAlias = (
 )
 
 
-def check_positional_default(func):
+def _check_positional_default(func):
     obj = object()
 
     @wraps(func)
@@ -81,6 +82,7 @@ class Collection(Generic[KeyT, ValueT]):
     Subclassing
     -----------
     Subclasses of `Collection` can:
+
     1. use the `immutable` (bool) argument in their constructors
     2. define `_immutable` (bool) in the class body
 
@@ -100,7 +102,7 @@ class Collection(Generic[KeyT, ValueT]):
 
     Methods
     -------
-    select : method to select a random item from the collection
+    select : method to select a random item from the collection; or multiple items
     check : check if the keys, values, and weights are aligned
     items : dict-like, iterator over the items (key, value, weight)
     iter : dict-like, iterator over the items (key, value, weight)
@@ -229,7 +231,8 @@ class Collection(Generic[KeyT, ValueT]):
 
         See Also
         --------
-        update, __setitem__ : methods to update the items
+        update : method to update the items.
+        __setitem__ : method to update a specific item.
         """
         raise ValueError("Cannot set the keys directly.")
 
@@ -253,7 +256,8 @@ class Collection(Generic[KeyT, ValueT]):
 
         See Also
         --------
-        update, __setitem__ : methods to update the items
+        update : method to update the items.
+        __setitem__ : method to update a specific item.
         """
         raise ValueError("Cannot set the values directly.")
 
@@ -278,7 +282,8 @@ class Collection(Generic[KeyT, ValueT]):
 
         See Also
         --------
-        update, __setitem__ : methods to update the items
+        update : method to update the items.
+        __setitem__ : method to update a specific item.
         """
         raise ValueError("Cannot set the weights directly.")
 
@@ -310,11 +315,42 @@ class Collection(Generic[KeyT, ValueT]):
         """
         return self._immutable
 
+    @overload
     def select(
-        self, seed: RngGeneratorSeed = None, /, *, slicing: slice = slice(None)
-    ) -> tuple[KeyT, ValueT, np.float64]:
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        slicing: slice = slice(None),
+        size: None = None,
+        replace: bool = True,
+    ) -> tuple[KeyT, ValueT, np.float64]: ...
+    @overload
+    def select(
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        slicing: slice = slice(None),
+        size: int,
+        replace: bool = True,
+    ) -> tuple[list[KeyT], list[ValueT], NDArray[np.float64]]: ...
+
+    def select(
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        slicing: slice = slice(None),
+        size: None | int = None,
+        replace: bool = True,
+    ) -> (
+        tuple[KeyT, ValueT, np.float64]
+        | tuple[list[KeyT], list[ValueT], NDArray[np.float64]]
+    ):
         """
-        Randomly select an item from the collection. The weights are used to weight the probability.
+        Randomly select an item or multiple items from the collection. The weights are used to
+        weight the probability.
 
         Parameters
         ----------
@@ -322,17 +358,28 @@ class Collection(Generic[KeyT, ValueT]):
             Random number generator seed. See `numpy.random.default_rng` for more information.
         slicing : slice, optional
             A slice object to specify a subset of the collection to select from.
+        size : int | None, default=None
+            The number of items to select. This is analogous to the `size` parameter in
+            `numpy.random.Generator.choice`.
+            - If None, a single item will be selected and returned; the elements in the returned
+            tuple will be for a single item.
+            - If `size` is specified, multiple items will be selected and returned; the elements
+            in the returned tuple will be an iterable of the selected items, even when `size=1`.
+        replace : bool, default=True
+            Whether to replace the selected items in the collection when selecting multiple items.
+            Only applicable when `size` is specified and larger than 1.
 
         Returns
         -------
-        tuple[KeyT, ValueT, np.float64]
-            The key, value, and weight of the selected item.
+        tuple[KeyT, ValueT, np.float64] | tuple[list[KeyT], list[ValueT], NDArray[np.float64]]
+            The key(s), value(s), and weight(s) of the selected item(s).
 
         Raises
         ------
         ValueError
             - If the collection is invalid (mismatched lengths, invalid weights, empty, etc.)
             - If the collection is empty after slicing.
+            - If the provided size is not positive.
         """
         self.check(error="raise")
         rng = np.random.default_rng(seed)
@@ -344,11 +391,15 @@ class Collection(Generic[KeyT, ValueT]):
 
         values = self._values[slicing]
         weights = self._weights[slicing]
-        if n == 1:
-            return keys[0], values[0], weights[0]
+        _weights = weights / np.sum(weights)
+        if size is None:
+            idx = rng.choice(n, p=_weights)
+            return keys[idx], values[idx], weights[idx]
 
-        idx = rng.choice(n, p=weights / np.sum(weights))
-        return keys[idx], values[idx], weights[idx]
+        if not size > 0:
+            raise ValueError("Size must be a positive integer.")
+        idxs = rng.choice(n, size=size, replace=replace, p=_weights)
+        return [keys[i] for i in idxs], [values[i] for i in idxs], weights[idxs]
 
     def check(self, /, error: Literal["raise", "warn", "ignore"] = "warn") -> None:
         """
@@ -380,15 +431,15 @@ class Collection(Generic[KeyT, ValueT]):
 
         n = len(self._keys)
         if n == 0:
-            msg = "Collection is empty."
+            msg = f"{self.__class__.__name__} is empty."
         elif len(self._values) != n:
-            msg = "Collection values are not aligned with keys."
+            msg = f"{self.__class__.__name__} values are not aligned with keys."
         elif len(self._weights) != n:
-            msg = "Collection weights are not aligned with keys."
+            msg = f"{self.__class__.__name__} weights are not aligned with keys."
         elif np.any(self._weights < 0):
-            msg = "Collection weights must be non-negative."
+            msg = f"{self.__class__.__name__} weights must be non-negative."
         elif np.allclose(self._weights, 0):
-            msg = "Collection weights cannot all be zero."
+            msg = f"{self.__class__.__name__} weights cannot all be zero."
 
         if not msg:
             return
@@ -561,8 +612,8 @@ class Collection(Generic[KeyT, ValueT]):
 
         See Also
         --------
-        set_value : set the value of an existing item by its key
-        __setitem__ : dict-like method to set a new item or update an existing item
+        set_value : set the value of an existing item by its key.
+        __setitem__ : dict-like method to set a new item or update an existing item.
         """
         if not self.has_equal_len:
             raise ValueError("Collection has mismatched lengths.")
@@ -619,8 +670,8 @@ class Collection(Generic[KeyT, ValueT]):
 
         See Also
         --------
-        set_value : set the value of an existing item by its key
-        __setitem__ : dict-like method to set a new item or update an existing item
+        set_value : set the value of an existing item by its key.
+        __setitem__ : dict-like method to set a new item or update an existing item.
         """
         if self.is_immutable:
             raise ValueError("Cannot insert into an immutable collection.")
@@ -638,18 +689,26 @@ class Collection(Generic[KeyT, ValueT]):
         self.check(error=error)
 
     @overload
-    def pop(self, key: KeyT | int, /) -> tuple[KeyT, ValueT, np.float64]: ...
+    def pop(
+        self, key: KeyT | int, /, *, error: Literal["raise", "warn", "ignore"] = "warn"
+    ) -> tuple[KeyT, ValueT, np.float64]: ...
     @overload
     def pop(
-        self, key: KeyT | int, default: T = object(), /
+        self,
+        key: KeyT | int,
+        default: T,
+        /,
+        *,
+        error: Literal["raise", "warn", "ignore"] = "warn",
     ) -> tuple[KeyT, ValueT, np.float64] | T: ...
 
-    @check_positional_default
+    @_check_positional_default
     def pop(
         self,
         key: KeyT | int,
         default: T = object(),
         /,
+        *,
         error: Literal["raise", "warn", "ignore"] = "warn",
     ) -> tuple[KeyT, ValueT, np.float64] | T:
         """
@@ -889,7 +948,8 @@ class Collection(Generic[KeyT, ValueT]):
 
         See Also
         --------
-        set_value, set_weight : more granular control over individual attributes of existing items
+        set_value : specifically update the values for existing items.
+        set_weight : specifically update the weights for existing items.
         """
         if not self.has_equal_len:
             raise ValueError("Collection has mismatched lengths.")
@@ -1132,7 +1192,7 @@ class Collection(Generic[KeyT, ValueT]):
         keys, values, weights = self._keys, self._values, self._weights
         weights = weights.round(2).tolist()
         if len(keys) > 4:
-            elli = _no_quote_str("...")
+            elli = _noquote_str("...")
             keys = keys[:4] + [elli]
             values = values[:4] + [elli]
             weights = weights[:4] + [elli]
@@ -1144,18 +1204,21 @@ class Collection(Generic[KeyT, ValueT]):
 
 class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
     """
-    A collection of function units that can be selected randomly for symbolic regression. The keys
-    are by default the `.identity` attributes of the function units, the values are the function
-    units themselves, and the weights are the `.weight` attributes of the function units.
+    A collection of function units that can be selected randomly for symbolic regression.
 
-    In addition to the base class `Collection`, this class is designed specifically for when the
-    values in the collection are function units. Thus, this class also implements `add` and `sub`
-    methods to manage the collection with values (function units).
+    The keys for function unit collections are by default the `.identity` attributes of the function
+    units, the values are the function units themselves, and the weights are the `.weight`
+    attributes of the function units.
+
+    In addition to the base class :class:`Collection`, this class is designed specifically for when
+    the values in the collection are function units. Thus, this class also implements `add` and
+    `sub` methods to manage the collection with values (function units).
 
     Subclassing
     -----------
     To specify the attribute of the function unit to use as the key in the collection, subclass this
     class and do one of the following:
+
     - use the `key_attr` argument at class definition time, e.g.,
         ```python
         class MyFuncUnitCollection(FuncUnitCollection, key_attr="my_custom_key"):
@@ -1166,6 +1229,7 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
         class MyFuncUnitCollection(FuncUnitCollection):
             _key_attr = "my_custom_key"
         ```
+
     The first option precedes the seconds one. The `key_attr` defaults to `identity`; it must be a
     valid python identifier.
 
@@ -1173,14 +1237,16 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
     -------
     add : add one or more function units to the collection.
     sub : remove one or more function units from the collection.
-    vselect : randomly select a function unit from the collection.
+    vselect : randomly select a function unit from the collection; or multiple function units.
 
     Notes
     -----
     For **type hint**, this class accepts two generic types: `KeyT` and `FuncUnitT`.
+
     - `KeyT`: The type of the identity property of the function units. The `_key_attr` class
-    attribute is the property name used to access the identity value from the function unit.
+        attribute is the property name used to access the identity value from the function unit.
     - `FuncUnitT`: The type of the function units themselves.
+
     While you can define `KeyT` and `FuncUnitT` as specific types, they are actually **dependent**.
     `KeyT` should be the return type of the `.<_key_attr>` property of a `FuncUnitT`. This is **not
     enforced** and you will **not get type warnings** if they are mismatched. You must ensure their
@@ -1299,17 +1365,42 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
         self.check(error=error)
         return self
 
+    @overload
     def vselect(
         self,
         seed: RngGeneratorSeed = None,
         /,
         *,
         slicing: slice = slice(None),
+        size: None = None,
+        replace: bool = True,
         copy: bool = True,
-    ) -> FuncUnitT:
+    ) -> FuncUnitT: ...
+    @overload
+    def vselect(
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        slicing: slice = slice(None),
+        size: int,
+        replace: bool = True,
+        copy: bool = True,
+    ) -> list[FuncUnitT]: ...
+
+    def vselect(
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        slicing: slice = slice(None),
+        size: None | int = None,
+        replace: bool = True,
+        copy: bool = True,
+    ) -> FuncUnitT | list[FuncUnitT]:
         """
-        Randomly select an item from the collection and return (a copy of) its `value`. The weights
-        are used to weight the probability.
+        Randomly select an item from the collection and return (a copy of) its `value`, or multiple
+        items and their (copies of) values. The weights are used to weight the probability.
 
         Parameters
         ----------
@@ -1317,29 +1408,44 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
             Random number generator seed. See `numpy.random.default_rng` for more information.
         slicing : slice, default=slice(None)
             A slice object to specify which items to consider for selection.
+        size : int | None, default=None
+            The number of items to select. This is analogous to the `size` parameter in
+            `numpy.random.Generator.choice`.
+            - If None, a single item will be selected and returned; the elements in the returned
+            tuple will be for a single item.
+            - If `size` is specified, multiple items will be selected and returned; the elements
+            in the returned tuple will be an iterable of the selected items, even when `size=1`.
+        replace : bool, default=True
+            Whether to replace the selected items in the collection when selecting multiple items.
+            Only applicable when `size` is specified and larger than 1.
         copy : bool, default=True
             Whether to return a copy of the selected item. When using a function unit to build a
-            `~.expression.Expression` in the symbolic regression pipeline, it is recommended to
-            always use a copy of a function unit to construct a node to avoid cross-referencing
-            issues.
+            :class:`psr.expression.Expression` in the symbolic regression pipeline, it is
+            recommended to always use a copy of a function unit to construct a node to avoid
+            cross-referencing issues.
 
         Returns
         -------
-        FuncUnitT
-            The selected item or a copy of it.
+        FuncUnitT | list[FuncUnitT]
+            The selected item(s) or a copy of it/them.
 
         Raises
         ------
         ValueError
             - If the collection is invalid (mismatched lengths, invalid weights, empty, etc.)
             - If the collection is empty after slicing.
+            - If the provided `size` is not larger than 0.
 
         See Also
         --------
-        select : method to select an item and return its (key, value, weight)
+        select : method to select an item and return its (key, value, weight); or multiple items.
         """
-        val = self.select(seed, slicing=slicing)[1]
-        return val.copy() if copy else val
+        if size is None:
+            val = self.select(seed, slicing=slicing)[1]
+            return val.copy() if copy else val
+
+        val = self.select(seed, slicing=slicing, size=size, replace=replace)[1]
+        return [v.copy() if copy else v for v in val]
 
 
 class OperationCollection(
@@ -1347,6 +1453,9 @@ class OperationCollection(
 ):
     """
     A collection of mathematical operations that can be selected randomly for symbolic regression.
+
+    A collection of operations has the following properties:
+
     - `keys`: the `name` property of each operation.
     - `values`: the `Operation` instances themselves.
     - `weights`: the relative weights of each operation (default to the `weight` property of each
@@ -1359,7 +1468,7 @@ class OperationCollection(
         **kwargs: Any,
     ) -> Self:
         """
-        Express addition of operations with `~.func_unit.get_operations`.
+        Express addition of operations with :func:`psr.func_unit.get_operations`.
 
         Parameters
         ----------
@@ -1367,7 +1476,7 @@ class OperationCollection(
             The names of the operations to add. If None, all operations are added. The operations
             must be unique from existing operations in the collection and from each other.
         **kwargs : Any
-            Additional keyword arguments to pass to `~.func_unit.get_operations`.
+            Additional keyword arguments to pass to :func:`psr.func_unit.get_operations`.
 
         Returns
         -------
@@ -1376,7 +1485,7 @@ class OperationCollection(
 
         See Also
         --------
-        ~.func_unit.get_operations : function to retrieve operations
+        psr.func_unit.get_operations : function to retrieve operations.
         """
         ops = get_operations(names=names, **kwargs)
         ops = cast(Operation[ArrayLikeT] | list[Operation[ArrayLikeT]], ops)
@@ -1388,6 +1497,9 @@ class VariableCollection(
 ):
     """
     A collection of variables that can be selected randomly for symbolic regression.
+
+    A collection of variables has the following properties:
+
     - `keys`: the `index` property of each variable.
     - `values`: the `Variable` instances themselves.
     - `weights`: the relative weights of each variable (default to the `weight` property of each
@@ -1400,7 +1512,7 @@ class VariableCollection(
         **kwargs: Any,
     ) -> Self:
         """
-        Express addition of variables with `~.func_unit.get_variables`.
+        Express addition of variables with :func:`psr.func_unit.get_variables`.
 
         Parameters
         ----------
@@ -1414,7 +1526,7 @@ class VariableCollection(
             The parsed variables will be added to the collection. They must be unique from existing
             variables in the collection and from each other.
         **kwargs : Any
-            Additional keyword arguments to pass to `~.func_unit.get_variables`.
+            Additional keyword arguments to pass to :func:`psr.func_unit.get_variables`.
 
         Returns
         -------
@@ -1423,7 +1535,7 @@ class VariableCollection(
 
         See Also
         --------
-        ~.func_unit.get_variables : function to retrieve variables
+        psr.func_unit.get_variables : function to retrieve variables.
         """
         vars = get_variables(indices=indices, **kwargs)
         vars = cast(Variable[ArrayLikeT] | list[Variable[ArrayLikeT]], vars)
@@ -1437,6 +1549,9 @@ class ConstantCollection(
 ):
     """
     A collection of constants that can be selected randomly for symbolic regression.
+
+    A collection of constants has the following properties:
+
     - `keys`: the `value` property of each constant.
     - `values`: the `Constant` instances themselves.
     - `weights`: the relative weights of each constant (default to the `weight` property of each
@@ -1449,7 +1564,7 @@ class ConstantCollection(
         **kwargs: Any,
     ) -> Self:
         """
-        Express addition of constants with `~.func_unit.get_constants`.
+        Express addition of constants with :func:`psr.func_unit.get_constants`.
 
         Parameters
         ----------
@@ -1458,7 +1573,7 @@ class ConstantCollection(
             added to the collection. They must be unique from existing constants in the collection
             and from each other.
         **kwargs : Any
-            Additional keyword arguments to pass to `~.func_unit.get_constants`.
+            Additional keyword arguments to pass to :func:`psr.func_unit.get_constants`.
 
         Returns
         -------
@@ -1467,7 +1582,7 @@ class ConstantCollection(
 
         See Also
         --------
-        ~.func_unit.get_constants : function to retrieve constants
+        psr.func_unit.get_constants : function to retrieve constants.
         """
         consts = get_constants(values=values, **kwargs)
         consts = cast(Constant[ArrayLikeT] | list[Constant[ArrayLikeT]], consts)
@@ -1481,6 +1596,9 @@ class DelayedConstantCollection(
 ):
     """
     A collection of delayed constants that can be selected randomly for symbolic regression.
+
+    A collection of delayed constants has the following properties:
+
     - `keys`: the `prefix` property of each delayed constant (class).
     - `values`: the `DelayedConstant` instances themselves.
     - `weights`: the relative weights of each delayed constant (default to the `weight` property of
@@ -1493,7 +1611,7 @@ class DelayedConstantCollection(
         **kwargs: Any,
     ) -> Self:
         """
-        Express addition of delayed constants with `~.func_unit.get_delayed_constants`.
+        Express addition of delayed constants with :func:`psr.func_unit.get_delayed_constants`.
 
         Parameters
         ----------
@@ -1502,7 +1620,7 @@ class DelayedConstantCollection(
             constants will be added to the collection. They must be unique from existing delayed
             constants in the collection and from each other.
         **kwargs : Any
-            Additional keyword arguments to pass to `~.func_unit.get_delayed_constants`.
+            Additional keyword arguments to pass to :func:`psr.func_unit.get_delayed_constants`.
 
         Returns
         -------
@@ -1511,7 +1629,7 @@ class DelayedConstantCollection(
 
         See Also
         --------
-        ~.func_unit.get_delayed_constants : function to retrieve delayed constants
+        psr.func_unit.get_delayed_constants : function to retrieve delayed constants.
         """
         dconsts = get_delayed_constants(prefixes=prefixes, **kwargs)
         dconsts = cast(
@@ -1527,12 +1645,15 @@ class PSRCollection(
 ):
     """
     A collection of [function unit collections] for parametric symbolic regression.
+
+    This collection is structured with the following attributes:
+
     - `keys`: the names of the collections. This should a list of 4 immutable elements:
-        1. "operations": `arity >= 1`\\
-            <<<<<<<< arity_sep >>>>>>>>
-        2. "variables": `arity = 0`
-        3. "constants": `arity = 0`
-        4. "delayed_constants": `arity = 0`
+        - "operations": `arity >= 1`
+        - <<<<<<<< `arity_sep` >>>>>>>>
+        - "variables": `arity = 0`
+        - "constants": `arity = 0`
+        - "delayed_constants": `arity = 0`
     - `values`: the function unit collections themselves, in the same order as the keys.
     - `weights`: the relative weights of each collection (default to uniform weights).
 
@@ -1540,12 +1661,13 @@ class PSRCollection(
     above description with the 4 keys. A `arity_sep` property is included to separate function unit
     collections with a positive arity (`[0:arity_sep]`) and no arity (`[arity_sep:]`). If you have
     to mutate an instantiated PSRCollection:
-    1. use the `mutate` context manager to enter mutation mode;
-    2. use the `insert` method to add new function unit collections, the `popitem` method to
-    remove a collection by its index, or the `pop` method to remove a collection by its key;
+
+    1. use the `mutate` context manager to enter mutation mode.
+    2. use the `insert` method to add new function unit collections, the `popitem` method to remove
+       a collection by its index, or the `pop` method to remove a collection by its key.
     3. update the `arity_sep` property to reflect the new structure; collections with positive
-    arities should be before the separator (`[0:arity_sep]`), and those with zero arities should be
-    after (`[arity_sep:]`).
+       arities should be before the separator (`[0:arity_sep]`), and those with zero arities should
+       be after (`[arity_sep:]`).
 
     Properties
     ----------
@@ -1555,7 +1677,8 @@ class PSRCollection(
 
     Methods
     -------
-    iselect : randomly select 1) a function unit collection and 2) a function from it
+    iselect : randomly select 1) one or more function unit collections, and 2) one function unit
+        from each
     nselect : `iselect` but only from function unit collections with no arity (zero arity)
     pselect : `iselect` but only from function unit collections with positive arity
     """
@@ -1576,14 +1699,14 @@ class PSRCollection(
         operations : Collection[str, Operation[ArrayLikeT]] | None
             The collection of operations to include in the PSRCollection. If None, the default
             collection will be used, which includes (arity shown in the brackets):
-            > add[2], sub[2], mul[2], div[2], square[1], pow[2], neg[1], abs[1], reciprocal[1],
-            log[1], exp[1], sqrt[1]
+            > add[2], sub[2], mul[2], div[2], square[1], pow[2], neg[1], abs[1], inv[1], log[1],
+            exp[1], sqrt[1], sin[1], cos[1]
         variables : Collection[int, Variable[ArrayLikeT]] | None
             The collection of variables to include in the PSRCollection. If None, an empty
             collection will be used; use the `self.variables.add` method with
-            `~.func_unit.get_variables` to add variables dynamically at runtime, corresponding to
-            your input data X. You can also use `self.variables.express_add` to add variables
-            in bulk.
+            :func:`psr.func_unit.get_variables` to add variables dynamically at runtime,
+            corresponding to your input data X. You can also use `self.variables.express_add` to add
+            variables in bulk.
         constants : Collection[Number, Constant[ArrayLikeT]] | None
             The collection of constants to include in the PSRCollection. If None, the default
             collection will be used, which includes:
@@ -1646,7 +1769,7 @@ class PSRCollection(
 
         See Also
         --------
-        mutate : context manager to temporarily allow mutation of the collection
+        mutate : context manager to temporarily allow mutation of the collection.
         """
 
         if self.is_immutable and hasattr(self, "_arity_sep"):
@@ -1721,17 +1844,43 @@ class PSRCollection(
         val = cast(DelayedConstantCollection[ArrayLikeT], val)
         return val
 
+    @overload
     def iselect(
         self,
         seed: RngGeneratorSeed = None,
         /,
         *,
         slicing: slice = slice(None),
+        size: None = None,
+        replace: bool = True,
         copy: bool = True,
-    ) -> FuncUnitTypes:
+    ) -> FuncUnitTypes: ...
+    @overload
+    def iselect(
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        slicing: slice = slice(None),
+        size: int,
+        replace: bool = True,
+        copy: bool = True,
+    ) -> list[FuncUnitTypes]: ...
+
+    def iselect(
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        slicing: slice = slice(None),
+        size: None | int = None,
+        replace: bool = True,
+        copy: bool = True,
+    ) -> FuncUnitTypes | list[FuncUnitTypes]:
         """
         Un**i**t selection. First select a function unit collection, and then select a function unit
-        from the selected collection.
+        from the selected collection. Or first select multiple function unit collections, and then
+        select one function unit from each.
 
         Parameters
         ----------
@@ -1740,27 +1889,88 @@ class PSRCollection(
         slicing : slice, default=slice(None)
             The slicing to apply to the selection of a function unit collection. By default, all
             collections are considered.
+        size : int | None, default=None
+            The number of items to select. This is analogous to the `size` parameter in
+            `numpy.random.Generator.choice`.
+            - If None, a single item will be selected and returned; the elements in the returned
+            tuple will be for a single item.
+            - If `size` is specified, multiple items will be selected and returned; the elements
+            in the returned tuple will be an iterable of the selected items, even when `size=1`.
+        replace : bool, default=True
+            Whether to replace the selected items in the collection when selecting multiple items.
+            Only applicable when `size` is specified and larger than 1.
         copy : bool, default=True
             Whether to create a copy of the selected function unit. By default, this is set to True
-            because when building a `~.expression.Expression` tree, the node values should not be
-            cross-referenced in different parts of the tree or different trees.
+            because when building a :class:`psr.expression.Expression` tree, the node values should
+            not be cross-referenced in different parts of the tree or different trees.
 
         Returns
         -------
-        FuncUnitTypes
-            The (copy of the) selected function unit.
+        FuncUnitTypes | list[FuncUnitTypes]
+            The (copy of the) selected function unit(s).
 
         See Also
         --------
-        nselect : selection of a function unit with no arity (zero arity)
-        pselect : selection of a function unit with a positive arity
+        nselect : selection of a function unit with no arity (zero arity).
+        pselect : selection of a function unit with a positive arity.
         """
-        func_col = self.select(seed, slicing=slicing)[1]
-        return func_col.vselect(seed, copy=copy)
+        rng = np.random.default_rng(seed)
+        if size is None:
+            func_col = self.select(rng, slicing=slicing)[1]
+            return func_col.vselect(rng, copy=copy)
+
+        func_cols = self.select(rng, slicing=slicing, size=size, replace=replace)[1]
+
+        col_type_dict: dict[int, FuncUnitCollection[str | Number, FuncUnitTypes]] = {}
+        col_type_counts: dict[int, int] = defaultdict(int)
+        for col in func_cols:
+            _id = id(col)
+            col_type_counts[_id] += 1
+            col_type_dict[_id] = col
+
+        selections: list[FuncUnitTypes] = []
+        for _id, count in col_type_counts.items():
+            col = col_type_dict[_id]
+            if count < 2:
+                selections.append(col.vselect(rng, copy=copy))
+                continue
+            selections.extend(col.vselect(rng, size=count, replace=replace, copy=copy))
+
+        assert (
+            len(selections) == size
+        ), f"Expected {size} selections, but got {len(selections)}"
+        return selections
+
+    @overload
+    def nselect(
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        size: None = None,
+        replace: bool = True,
+        copy: bool = True,
+    ) -> FuncUnitTypes: ...
+    @overload
+    def nselect(
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        size: int,
+        replace: bool = True,
+        copy: bool = True,
+    ) -> list[FuncUnitTypes]: ...
 
     def nselect(
-        self, seed: RngGeneratorSeed = None, /, *, copy: bool = True
-    ) -> FuncUnitTypes:
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        size: None | int = None,
+        replace: bool = True,
+        copy: bool = True,
+    ) -> FuncUnitTypes | list[FuncUnitTypes]:
         """
         Selection of a function unit with no arity (zero arity).
 
@@ -1768,26 +1978,69 @@ class PSRCollection(
         ----------
         seed : RngGeneratorSeed, default=None
             The random seed to use for selection.
+        size : int | None, default=None
+            The number of items to select. This is analogous to the `size` parameter in
+            `numpy.random.Generator.choice`.
+            - If None, a single item will be selected and returned; the elements in the returned
+            tuple will be for a single item.
+            - If `size` is specified, multiple items will be selected and returned; the elements
+            in the returned tuple will be an iterable of the selected items, even when `size=1`.
+        replace : bool, default=True
+            Whether to replace the selected items in the collection when selecting multiple items.
+            Only applicable when `size` is specified and larger than 1.
         copy : bool, default=True
             Whether to create a copy of the selected function unit. By default, this is set to True
-            because when building a `~.expression.Expression` tree, the node values should not be
-            cross-referenced in different parts of the tree or different trees.
+            because when building a :class:`psr.expression.Expression` tree, the node values should
+            not be cross-referenced in different parts of the tree or different trees.
 
         Returns
         -------
-        FuncUnitTypes
-            The (copy of the) selected function unit.
+        FuncUnitTypes | list[FuncUnitTypes]
+            The (copy of the) selected function unit(s).
 
         See Also
         --------
-        iselect : selection of a function unit with any arity
-        pselect : selection of a function unit with a positive arity
+        iselect : selection of a function unit with any arity.
+        pselect : selection of a function unit with a positive arity.
         """
-        return self.iselect(seed, slicing=slice(self.arity_sep, None), copy=copy)
+        return self.iselect(
+            seed,
+            slicing=slice(self.arity_sep, None),
+            size=size,
+            replace=replace,
+            copy=copy,
+        )
+
+    @overload
+    def pselect(
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        size: None = None,
+        replace: bool = True,
+        copy: bool = True,
+    ) -> FuncUnitTypes: ...
+    @overload
+    def pselect(
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        size: int,
+        replace: bool = True,
+        copy: bool = True,
+    ) -> list[FuncUnitTypes]: ...
 
     def pselect(
-        self, seed: RngGeneratorSeed = None, /, *, copy: bool = True
-    ) -> FuncUnitTypes:
+        self,
+        seed: RngGeneratorSeed = None,
+        /,
+        *,
+        size: None | int = None,
+        replace: bool = True,
+        copy: bool = True,
+    ) -> FuncUnitTypes | list[FuncUnitTypes]:
         """
         Selection of a function unit with a positive arity.
 
@@ -1795,19 +2048,35 @@ class PSRCollection(
         ----------
         seed : RngGeneratorSeed, default=None
             The random seed to use for selection.
+        size : int | None, default=None
+            The number of items to select. This is analogous to the `size` parameter in
+            `numpy.random.Generator.choice`.
+            - If None, a single item will be selected and returned; the elements in the returned
+            tuple will be for a single item.
+            - If `size` is specified, multiple items will be selected and returned; the elements
+            in the returned tuple will be an iterable of the selected items, even when `size=1`.
+        replace : bool, default=True
+            Whether to replace the selected items in the collection when selecting multiple items.
+            Only applicable when `size` is specified and larger than 1.
         copy : bool, default=True
             Whether to create a copy of the selected function unit. By default, this is set to True
-            because when building a `~.expression.Expression` tree, the node values should not be
-            cross-referenced in different parts of the tree or different trees.
+            because when building a :class:`psr.expression.Expression` tree, the node values should
+            not be cross-referenced in different parts of the tree or different trees.
 
         Returns
         -------
-        FuncUnitTypes
-            The (copy of the) selected function unit.
+        FuncUnitTypes | list[FuncUnitTypes]
+            The (copy of the) selected function unit(s).
 
         See Also
         --------
-        iselect : selection of a function unit with any arity
-        nselect : selection of a function unit with no arity (zero arity)
+        iselect : selection of a function unit with any arity.
+        nselect : selection of a function unit with no arity (zero arity).
         """
-        return self.iselect(seed, slicing=slice(0, self.arity_sep), copy=copy)
+        return self.iselect(
+            seed,
+            slicing=slice(0, self.arity_sep),
+            size=size,
+            replace=replace,
+            copy=copy,
+        )

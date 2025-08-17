@@ -43,7 +43,13 @@ dependencies = [
 
 [project.optional-dependencies]
 all = ["pygraphviz >= 1.14"]
-dev = ["pre-commit >= 4.2"]
+dev = [
+    "pre-commit >= 4.2",
+    "sphinx >= 8.2",
+    "sphinx-autodoc-typehints >= 3.2",
+    "sphinx_rtd_theme >= 3.0",
+    "numpydoc >= 1.9",
+]
 
 [project.urls]
 Homepage   = "https://github.com/SijieFu/parametric-symbolic-regression"

@@ -50,10 +50,12 @@ OperationOptions: TypeAlias = Literal[
     "pow",
     "neg",
     "abs",
-    "reciprocal",
+    "inv",
     "log",
     "exp",
     "sqrt",
+    "sin",
+    "cos",
 ]
 
 
@@ -95,3 +97,22 @@ class ScipyMinimizeOptions(TypedDict, total=False):
 PSRCollectionOptions: TypeAlias = Literal[
     "operations", "variables", "constants", "delayed_constants"
 ]
+
+# expression generation techniques that require zero/one/two parent(s)
+ExpressionInitOptions: TypeAlias = Literal["random", "balanced", "full"]
+ExpressionHow_0: TypeAlias = Literal[
+    "seed", "init-random", "init-balanced", "init-full"
+]
+ExpressionHow_1: TypeAlias = Literal[
+    "reproduction", "mutation-subtree", "mutation-hoist", "mutation-point"
+]
+ExpressionHow_2: TypeAlias = Literal["cross-over"]
+ExpressionHow: TypeAlias = (
+    ExpressionHow_0
+    | ExpressionHow_1
+    | ExpressionHow_2
+    | tuple[ExpressionHow_2, ExpressionHow_1]
+    | str
+    | None
+)
+

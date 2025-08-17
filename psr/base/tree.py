@@ -106,8 +106,8 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        custom_validate : A method that performs custom validation logic for the current node.
-        is_tree : A property that checks if the subtree rooted at this node is a valid tree.
+        custom_validate : a method that performs custom validation logic for the current node.
+        is_tree : a property that checks if the subtree rooted at this node is a valid tree.
         """
         target = self.root if from_root else self
         if check_structure and not target.is_tree:
@@ -153,7 +153,7 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        validate : A method that calls this custom validation function.
+        validate : method that calls this custom validation function.
         """
         return True
 
@@ -191,7 +191,7 @@ class Tree(Generic[T]):
             child.parent = target
             n += child.reindex(idx + n, from_root=False)
 
-        target.num_nodes = n
+        target._n_nodes = n
         return n
 
     def detach(
@@ -265,9 +265,9 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        detach : Detaches the subtree rooted at this node from its original tree as a new copy.
+        detach : detaches the subtree rooted at this node from its original tree as a new copy.
             Useful to avoid cross-referencing issues when the new tree is part of another tree.
-        validate : Helps to validate the tree structure after updating the tree.
+        validate : helps to validate the tree structure after updating the tree.
             Useful to ensure that updating the tree does not violate the tree structure.
         """
         self.value = donor.value
@@ -311,9 +311,9 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        detach : Detaches the subtree rooted at this node from its original tree as a new copy.
+        detach : detaches the subtree rooted at this node from its original tree as a new copy.
             Useful to avoid cross-referencing issues when the new child is part of another tree.
-        validate : Helps to validate the tree structure.
+        validate : helps to validate the tree structure.
             Useful to ensure that adding the child does not violate the tree structure.
         """
         child.parent = self
@@ -359,7 +359,7 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        validate : Helps to validate the tree structure.
+        validate : helps to validate the tree structure.
             Useful to ensure that removing the child does not violate the tree structure.
         """
         if isinstance(child, int):
@@ -424,9 +424,9 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        detach : Detaches the subtree rooted at this node from its original tree as a new copy.
+        detach : detaches the subtree rooted at this node from its original tree as a new copy.
             Useful to avoid cross-referencing issues when the new child is part of another tree.
-        validate : Helps to validate the tree structure.
+        validate : helps to validate the tree structure.
             Useful to ensure that replacing the child does not violate the tree structure.
         """
         if isinstance(old_child, int):
@@ -530,7 +530,7 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        validate : Helps to validate the tree structure after setting the item.
+        validate : helps to validate the tree structure after setting the item.
             Useful to ensure that setting the item does not violate the tree structure.
         """
         reference = self if mode == "local" else self.root
@@ -598,7 +598,8 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        forward, __call__ : Alias methods for compatibility with PyTorch's `forward` method.
+        forward : alias method for compatibility with PyTorch's `forward` method.
+        __call__ : alias method for compatibility with PyTorch's `__call__` method.
         """
         if not hasattr(self.value, method):
             raise NotImplementedError(
@@ -633,8 +634,8 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        evaluate : The main method to evaluate the subtree rooted at this node.
-        __call__ : Alias method for compatibility with PyTorch's `forward` method.
+        evaluate : the base method to evaluate the subtree rooted at this node.
+        __call__ : alias method for compatibility with PyTorch's `forward` method.
         """
         return self.evaluate(*args, **kwargs)
 
@@ -779,9 +780,9 @@ class Tree(Generic[T]):
         self._children = list(value) if value is not None else []
 
     @property
-    def num_nodes(self) -> int:
+    def _n_nodes(self) -> int:
         """
-        The total number of nodes in the subtree rooted at this node.
+        The **cached** total number of nodes in the subtree rooted at this node.
 
         **WARNING**: this number is not updated automatically. It is set manually and may not
         reflect the actual number of nodes, if the tree structure is modified without updating this
@@ -790,21 +791,21 @@ class Tree(Generic[T]):
         Returns
         -------
         int
-            The cached total number of nodes in the subtree rooted at this node.
+            The **cached** total number of nodes in the subtree rooted at this node.
         """
-        return self._num_nodes
+        return self._n_nodes_cached
 
-    @num_nodes.setter
-    def num_nodes(self, value: int) -> None:
+    @_n_nodes.setter
+    def _n_nodes(self, value: int) -> None:
         """
         ## Property Setter
-        Sets the total number of nodes in the subtree rooted at this node. Mostly for reducing
-        the overhead of counting nodes with `__len__` repeatedly.
+        Sets the **cached** total number of nodes in the subtree rooted at this node. Mostly for
+        reducing the overhead of counting nodes with `__len__` repeatedly.
 
         Parameters
         ----------
         value : int
-            The total number of nodes in the subtree rooted at this node as cached.
+            The total number of nodes in the subtree rooted at this node as **cached**.
 
         Raises
         ------
@@ -813,7 +814,7 @@ class Tree(Generic[T]):
         """
         if value < 1:
             raise ValueError("The number of nodes must be at least 1.")
-        self._num_nodes = value
+        self._n_nodes_cached = value
 
     @property
     def root(self) -> Self:
@@ -839,7 +840,7 @@ class Tree(Generic[T]):
         --------
         is_root : A property that checks if this node is the root of the tree.
         is_tree : A property that checks if the subtree rooted at this node is a valid tree.
-            > **Note**: a valid subtree does not mean the `root` exists. The original root tree may
+            **Note**: a valid subtree does not mean the `root` exists. The original root tree may
             still be invalid.
         """
         node = self
@@ -873,8 +874,8 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        height : The height of the subtree rooted at this node.
-        widths : The widths of the subtree rooted at this node at each level.
+        height : the height of the subtree rooted at this node.
+        widths : the widths of the subtree rooted at this node at each level.
         """
         node = self
         s = set()
@@ -885,6 +886,7 @@ class Tree(Generic[T]):
                     raise RecursionError("Circular reference detected.")
                 s.add(id_)
                 if (node := node.parent) is None:
+                    self._depth_cached = n
                     return n
                 n += 1
         except RecursionError as e:
@@ -892,6 +894,42 @@ class Tree(Generic[T]):
                 f"The root tree is not valid. The depth of the node in the root tree cannot be "
                 f"determined. {e}"
             )
+
+    @property
+    def _depth(self) -> int:
+        """
+        Returns the **cached** depth of the node in the root tree (not the current subtree).
+
+        **Warning**: `is_tree` must be True to ensure correctness and avoid infinite loops.
+
+        The root node is at depth 0, its children are at depth 1, and so on.
+
+        Returns
+        -------
+        int
+            The **cached** depth of the node in the root tree (not the current subtree).
+        """
+        return self._depth_cached
+
+    @_depth.setter
+    def _depth(self, value: int) -> None:
+        """
+        ## Property Setter
+        Set the **cached** depth of the node in the root tree (not the current subtree).
+
+        Parameters
+        ----------
+        value : int
+            The depth to set as **cached**.
+
+        Raises
+        ------
+        ValueError
+            If the value is less than 0.
+        """
+        if value < 0:
+            raise ValueError("Depth cannot be negative.")
+        self._depth_cached = value
 
     @property
     def height(self) -> int:
@@ -910,24 +948,64 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        depth : The depth of the node in the root tree.
-        widths : The widths of the subtree rooted at this node at each level.
-        no_validation : Context manager to temporarily disable tree validation with the `is_tree`
+        depth : the depth of the node in the root tree.
+        widths : the widths of the subtree rooted at this node at each level.
+        no_validation : context manager to temporarily disable tree validation with the `is_tree`
             property.
         """
         if self.is_leaf:
+            self._height_cached = 0
             return 0
 
         if getattr(self, "_validate", True) and not self.is_tree:
             raise InvalidTreeError
 
         try:
-            return 1 + max(child.height for child in self.children)
+            n = 1 + max(child.height for child in self.children)
+            self._height_cached = n
+            return n
         except RecursionError as e:
             raise InvalidTreeError(
                 f"The root tree is not valid. The height of the subtree rooted at this node cannot"
                 f"be determined. {e}"
             )
+
+    @property
+    def _height(self) -> int:
+        """
+        Returns the **cached** height of the subtree rooted at this node.
+
+        **Warning**: `is_tree` must be True to ensure correctness and avoid infinite loops.
+
+        The height is defined as the number of edges on the longest path from this node to a leaf.
+        A leaf node has a height of 0.
+
+        Returns
+        -------
+        int
+            The **cached** height of the subtree rooted at this node.
+        """
+        return self._height_cached
+
+    @_height.setter
+    def _height(self, value: int) -> None:
+        """
+        ## Property Setter
+        Set the **cached** height of the subtree rooted at this node.
+
+        Parameters
+        ----------
+        value : int
+            The height to set as **cached**.
+
+        Raises
+        ------
+        ValueError
+            If the value is less than 0.
+        """
+        if value < 0:
+            raise ValueError("Height cannot be negative.")
+        self._height_cached = value
 
     @property
     def widths(self) -> dict[int, int]:
@@ -949,9 +1027,9 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        depth : The depth of the node in the root tree.
-        height : The height of the subtree rooted at this node.
-        no_validation : Context manager to temporarily disable tree validation with the `is_tree`
+        depth : the depth of the node in the root tree.
+        height : the height of the subtree rooted at this node.
+        no_validation : context manager to temporarily disable tree validation with the `is_tree`
             property.
         """
         if getattr(self, "_validate", True) and not self.is_tree:
@@ -1028,7 +1106,8 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        evaluate, forward : the main original methods for evaluating the subtree
+        evaluate : the base method for evaluating the subtree
+        forward : the method for evaluating the subtree with a forward pass (alias for `evaluate`).
         """
         return self.forward(*args, **kwargs)
 
@@ -1046,7 +1125,7 @@ class Tree(Generic[T]):
 
         See Also
         --------
-        no_validation : Context manager to temporarily disable tree validation with the `is_tree`
+        no_validation : context manager to temporarily disable tree validation with the `is_tree`
             property.
         """
         if self is value:
@@ -1147,7 +1226,10 @@ class Tree(Generic[T]):
 
         The string representation includes the value, index, and the number of children.
         """
-        return f"Tree(value={self.value}, idx={self.idx}, num_children={len(self.children)})"
+        return (
+            f"{self.__class__.__name__}(value={self.value}, idx={self.idx}, "
+            f"num_children={len(self.children)})"
+        )
 
     def __str__(self) -> str:
         """
@@ -1202,7 +1284,11 @@ class Tree(Generic[T]):
             lst = [str(item) for item in lst]
         return lst
 
-    def to_graph(self, node_func: Callable[[T], Any] | None = str) -> nx.DiGraph:
+    def to_graph(
+        self,
+        reindex: Literal["root", "self", False] = False,
+        node_func: Callable[[T], Any] | None = str,
+    ) -> nx.DiGraph:
         """
         Converts the subtree rooted at this node to a directed graph using `networkx`.
 
@@ -1211,6 +1297,9 @@ class Tree(Generic[T]):
 
         Parameters
         ----------
+        reindex : Literal["root", "self", False], default=False
+            Whether to reindex the nodes in the graph. If "root", reindex from the root. If "self",
+            reindex from this node. If False, do not reindex.
         node_func : Callable[[T], Any] | None, default=str
             A function to apply to each node's value when adding it to the graph. The function
             should take the node's value as input and return a representation for the value as the
@@ -1230,6 +1319,8 @@ class Tree(Generic[T]):
             If the subtree is not valid or not uniquely indexed, i.e., `is_uniquely_indexed` is
             False.
         """
+        if reindex:
+            self.reindex(from_root=reindex == "root")
         if not self.is_uniquely_indexed:
             raise InvalidTreeError(
                 "The subtree is not valid or not uniquely indexed. Cannot convert to graph."
@@ -1246,6 +1337,7 @@ class Tree(Generic[T]):
 
     def visualize(
         self,
+        reindex: Literal["root", "self", False] = False,
         ax: Axes | None = None,
         with_index: bool = True,
         with_labels: bool = True,
@@ -1260,6 +1352,9 @@ class Tree(Generic[T]):
 
         Parameters
         ----------
+        reindex : Literal["root", "self", False], default=False
+            Whether to reindex the nodes in the graph. If "root", reindex from the root. If "self",
+            reindex from this node. If False, do not reindex.
         ax : matplotlib.axes.Axes | None, default=None
             The matplotlib Axes to draw the graph on. If None, a new figure and axes are created.
         with_index : bool, default=True
@@ -1278,13 +1373,13 @@ class Tree(Generic[T]):
         matplotlib.axes.Axes
             The matplotlib Axes with the drawn graph.
         """
-        G = self.to_graph()
+        G = self.to_graph(reindex=reindex)
 
         depth = max(self.depth, 4)
         widths = self.widths
 
         max_width = max(max(widths.values(), default=4), 4)
-        ax = ax or plt.figure(figsize=(max_width * 2, depth * 1.2)).add_subplot(111)
+        ax = ax or plt.figure(figsize=(max_width * 1.6, depth * 1.2)).add_subplot(111)
         ax.set_title(
             "\n".join(textwrap.wrap(str(self), width=max_width * 10)),
             fontsize=12,

@@ -145,7 +145,7 @@ def neg_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     return -a
 
 
-def _abs(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def abs_(a: NDArray | float, *args: NDArray | float) -> NDArray:
     """
     Computes the absolute value of the input element-wise.
 
@@ -157,26 +157,26 @@ def _abs(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
 
     Returns
     -------
-    NDArray | float
+    NDArray
         The element-wise absolute value of the input.
     """
-    return abs(a)
+    return np.abs(a)
 
 
-def reciprocal_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def inv_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     """
-    Computes the reciprocal of the input element-wise.
+    Computes the inverse of the input element-wise.
 
     Parameters
     ----------
     a, *args : NDArray | float
-        The arguments to compute the reciprocal. Should contain exactly one element. Extra arguments
+        The arguments to compute the inverse. Should contain exactly one element. Extra arguments
         are ignored.
 
     Returns
     -------
     NDArray | float
-        The element-wise reciprocal of the input.
+        The element-wise inverse of the input.
     """
     try:
         return 1 / a
@@ -184,7 +184,7 @@ def reciprocal_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
         return float("nan")
 
 
-def log_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def log_(a: NDArray | float, *args: NDArray | float) -> NDArray:
     """
     Computes the natural logarithm of the input element-wise.
 
@@ -196,13 +196,13 @@ def log_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
 
     Returns
     -------
-    NDArray | float
+    NDArray
         The element-wise natural logarithm of the input.
     """
     return np.log(a)
 
 
-def exp_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def exp_(a: NDArray | float, *args: NDArray | float) -> NDArray:
     """
     Computes the exponential of the input element-wise.
 
@@ -214,7 +214,7 @@ def exp_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
 
     Returns
     -------
-    NDArray | float
+    NDArray
         The element-wise exponential of the input.
     """
     return np.exp(a)
@@ -235,7 +235,43 @@ def sqrt_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     NDArray | float
         The element-wise square root of the input.
     """
-    return np.sqrt(a)
+    return a**0.5
+
+
+def sin_(a: NDArray | float, *args: NDArray | float) -> NDArray:
+    """
+    Computes the sine of the input element-wise.
+
+    Parameters
+    ----------
+    a, *args : NDArray | float
+        The arguments to compute the sine. Should contain exactly one element. Extra arguments are
+        ignored.
+
+    Returns
+    -------
+    NDArray
+        The element-wise sine of the input.
+    """
+    return np.sin(a)
+
+
+def cos_(a: NDArray | float, *args: NDArray | float) -> NDArray:
+    """
+    Computes the cosine of the input element-wise.
+
+    Parameters
+    ----------
+    a, *args : NDArray | float
+        The arguments to compute the cosine. Should contain exactly one element. Extra arguments are
+        ignored.
+
+    Returns
+    -------
+    NDArray
+        The element-wise cosine of the input.
+    """
+    return np.cos(a)
 
 
 add = Operation(
@@ -243,28 +279,28 @@ add = Operation(
     arity=2,
     operation=add_,
     formatter=(r"{0} + {1}", (True, True), True),
-    weight=1.0,
+    weight=2.0,
 )
 sub = Operation(
     "sub",
     arity=2,
     operation=sub_,
     formatter=(r"{0} - {1}", (True, True), True),
-    weight=1.0,
+    weight=2.0,
 )
 mul = Operation(
     "mul",
     arity=2,
     operation=mul_,
     formatter=(r"{0} * {1}", (True, True), True),
-    weight=1.0,
+    weight=2.0,
 )
 div = Operation(
     "div",
     arity=2,
     operation=div_,
     formatter=(r"{0} / {1}", (True, True), True),
-    weight=1.0,
+    weight=2.0,
 )
 square = Operation(
     "square",
@@ -284,45 +320,58 @@ neg = Operation(
     "neg",
     arity=1,
     operation=neg_,
-    formatter=(r"-{0}", (True,), True),
+    formatter=(r"-{0}", (True,), False),
     weight=1.0,
 )
-abs_ = Operation(
+abs_op = Operation(
     "abs",
     arity=1,
-    operation=_abs,
+    operation=abs_,
     formatter=(r"|{0}|", (False,), False),  # no brackets needed in'n'out
-    weight=1.0,
+    weight=0.25,
 )
-reciprocal = Operation(
-    "reciprocal",
+inv = Operation(
+    "inv",
     arity=1,
-    operation=reciprocal_,
+    operation=inv_,
     formatter=(r"1 / {0}", (True,), True),
-    weight=1.0,
+    weight=0.5,
 )
 log = Operation(
     "log",
     arity=1,
     operation=log_,
     formatter=(r"log({0})", (False,), False),  # no brackets needed in'n'out
-    weight=1.0,
+    weight=0.5,
 )
 exp = Operation(
     "exp",
     arity=1,
     operation=exp_,
     formatter=(r"exp({0})", (False,), False),  # no brackets needed in'n'out
-    weight=1.0,
+    weight=0.5,
 )
 sqrt = Operation(
     "sqrt",
     arity=1,
     operation=sqrt_,
     formatter=(r"sqrt({0})", (False,), False),  # no brackets needed in'n'out
-    weight=1.0,
+    weight=0.5,
 )
-
+sin = Operation(
+    "sin",
+    arity=1,
+    operation=sin_,
+    formatter=(r"sin({0})", (False,), False),  # no brackets needed in'n'out
+    weight=0.25,
+)
+cos = Operation(
+    "cos",
+    arity=1,
+    operation=cos_,
+    formatter=(r"cos({0})", (False,), False),  # no brackets needed in'n'out
+    weight=0.25,
+)
 
 builtin_operations: dict[OperationOptions, Operation] = {
     "add": add,
@@ -332,11 +381,13 @@ builtin_operations: dict[OperationOptions, Operation] = {
     "square": square,
     "pow": pow,
     "neg": neg,
-    "abs": abs_,
-    "reciprocal": reciprocal,
+    "abs": abs_op,
+    "inv": inv,
     "log": log,
     "exp": exp,
     "sqrt": sqrt,
+    "sin": sin,
+    "cos": cos,
 }
 
 
@@ -367,8 +418,7 @@ def get_operations(
         The weights to set the operations.
 
     > If custom weights are specified, they will be used to alter **existing operations** in place,
-    if they were created previously and are in the class instances dictionary
-    `~.base.func_unit.Operation._instances`.
+    if they were created previously and are in the class instance regictry (`dict`).
 
     Returns
     -------
@@ -450,16 +500,15 @@ def get_variables(
         instead of spanning the range.
     names : str | Sequence[str]
         The prefix or names of the variables to retrieve.
-        - `str`: The prefix name to use for variables. See `~.base.func_unit.Variable.prefix` and
-        `~.base.func_unit.IndexedFunction.prefix` for more details.
+        - `str`: The prefix name to use for variables. See `psr.base.func_unit.Variable.prefix` and
+        `psr.base.func_unit.IndexedFunction.prefix` for more details.
         - `Sequence[str | None]`: A specific list of names to use for variables. See
-        `~.base.func_unit.Variable.name` for more details. The sequence will be padded with None to
-        match the length of the index sequence. *This should not be a single string*.
+        `psr.base.func_unit.Variable.name` for more details. The sequence will be padded with None
+        to match the length of the index sequence. *This should not be a single string*.
         - `None`: If no name is provided, the default prefix `X` will be used.
 
     > If custom names or weights are specified, they will be used to alter **existing variables** in
-    place, if they were created previously and are in the class instances dictionary
-    `~.base.func_unit.Variable._instances`.
+    place, if they were created previously and are in the class instance regictry (`dict`).
 
     Returns
     -------
@@ -549,8 +598,7 @@ def get_constants(
         The weights to assign to the constants.
 
     > If custom names or weights are specified, they will be used to alter **existing constants** in
-    place, if they were created previously and are in the class instances dictionary
-    `~.base.func_unit.Constant._instances`.
+    place, if they were created previously and are in the class instance regictry (`dict`).
 
     Returns
     -------
@@ -634,9 +682,9 @@ def get_delayed_constants(
     ones.
 
     The builtin prefixes include:
-    - `C`: `~.func_unit.DelayedConstant` (initial_guess=0., bounds=(None, None))
-    - `C_p`: `~.func_unit.DelayedConstantPos` (initial_guess=1., bounds=(0., None))
-    - `C_n`: `~.func_unit.DelayedConstantNeg` (initial_guess=-1., bounds=(None, 0.))
+    - `C`: :class:`psr.func_unit.DelayedConstant` (initial_guess=0., bounds=(None, None))
+    - `C_p`: :class:`psr.func_unit.DelayedConstantPos` (initial_guess=1., bounds=(0., None))
+    - `C_n`: :class:`psr.func_unit.DelayedConstantNeg` (initial_guess=-1., bounds=(None, 0.))
 
     Parameters
     ----------

@@ -2,6 +2,8 @@
 implementation for a mathematical expression
 """
 
+from dataclasses import dataclass, field
+from functools import update_wrapper
 from typing import (
     Any,
     Callable,
@@ -13,6 +15,8 @@ from typing import (
     Sequence,
     TypeAlias,
     TypeVar,
+    TypedDict,
+    cast,
     overload,
 )
 
@@ -22,8 +26,17 @@ from numpy.typing import NDArray
 from scipy.optimize import minimize, OptimizeResult
 
 from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
+from .base.base import InstanceRegistry, _Missing, _missing
+from .collection import PSRCollection
 from .metrics import Scorer, get_scorer
-from .typing import ArrayLike, Number, ScipyMinimizeOptions
+from .typing import (
+    ArrayLike,
+    ExpressionHow,
+    ExpressionInitOptions,
+    Number,
+    RngGeneratorSeed,
+    ScipyMinimizeOptions,
+)
 
 ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray)
 
@@ -36,17 +49,17 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
     """
     A class representing a mathematical expression as a tree structure.
 
-    This class extends the Tree class (`~.base.tree.Tree`) to represent mathematical expressions,
-    where each node is a function unit (FuncUnit) that can be an operation, variable, constant, etc.
-    The expression can be evaluated, simplified, and manipulated like a mathematical expression.
+    This class extends the Tree class (:class:`psr.base.tree.Tree`) to represent mathematical
+    expressions, where each node is a function unit (FuncUnit) that can be an operation, variable,
+    constant, etc. The expression can be evaluated, simplified, and manipulated like a mathematical
+    expression.
 
-    See `~.base.tree.Tree` for the base class implementation.
+    See :class:`psr.base.tree.Tree` for the base class implementation.
     """
 
     def __init__(
         self,
         value: FuncUnit[ArrayLikeT],
-        /,
         idx: int = 0,
         parent: Self | None = None,
         children: Iterable[Self] | None = None,
@@ -66,9 +79,9 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         return self.value
 
     @property
-    def num_delayed_constants(self) -> int:
+    def _n_delayed_constants(self) -> int:
         """
-        Returns the number of delayed constants in the subtree rooted at this node.
+        Returns the **cached** number of delayed constants in the subtree rooted at this node.
 
         **WARNING**: this number is not updated automatically. It is set manually and may not
         reflect the actual number of delayed constants, if the tree structure of the expression is
@@ -87,16 +100,16 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         """
         return self._num_dcs
 
-    @num_delayed_constants.setter
-    def num_delayed_constants(self, value: int) -> None:
+    @_n_delayed_constants.setter
+    def _n_delayed_constants(self, value: int) -> None:
         """
         ## Property Setter
-        Set the number of delayed constants in the subtree rooted at this node as cached.
+        Set the **cached** number of delayed constants in the subtree rooted at this node.
 
         Parameters
         ----------
         value : int
-            The number of delayed constants to set.
+            The number of delayed constants to set as **cached**.
 
         Raises
         ------
@@ -115,7 +128,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         See Also
         --------
-        validate : the main method for checking if the expression is valid
+        validate : the main method for checking if the expression is valid.
         """
         if self.func_unit.arity == len(self.children):
             return True
@@ -124,7 +137,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
     def reindex_nodes(self, idx: int | None = 0, from_root: bool = True) -> int:
         """
         Reindexes the tree nodes in depth-first search (DFS) order, by default starting from the
-        root node. See the implementation `~.base.tree.Tree.reindex` for more details.
+        root node. See the implementation :func:`psr.base.tree.Tree.reindex` for more details.
 
         Parameters
         ----------
@@ -143,12 +156,13 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         See Also
         --------
-        custom_validate, validate : expression validation methods, recommended to use before
-            reindexing
-        ~.base.tree.Tree.reindex : the base class implementation
+        validate : the main method for checking if the expression is valid; recommended to use
+            before reindexing.
+        custom_validate : custom validation method for checking if the expression is valid.
+        psr.base.tree.Tree.reindex : the base class implementation.
         reindex_delayed_constants : the method for reindexing delayed constants in the expression
-            tree
-        refresh : the main method for refreshing and reindexing the expression tree
+            tree.
+        refresh : the main method for refreshing and reindexing the expression tree.
         """
         return super().reindex(idx, from_root=from_root)
 
@@ -176,10 +190,11 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         See Also
         --------
-        custom_validate, validate : expression validation methods, recommended to use before
-            reindexing
-        refresh : the main method for refreshing and reindexing the expression tree
-        ~.base.func_unit.DelayedConstant : a class representing a delayed constant
+        validate : the main method for checking if the expression is valid; recommended to use
+            before reindexing.
+        custom_validate : custom validation method for checking if the expression is valid.
+        refresh : the main method for refreshing and reindexing the expression tree.
+        psr.base.func_unit.DelayedConstant : a class representing a delayed constant.
         """
         target = self.root if from_root else self
         func_unit = target.func_unit
@@ -196,8 +211,8 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         for child in target.children:
             n += child.reindex_delayed_constants(idx + n, from_root=False)
 
-        target.num_delayed_constants = n + int(target.func_unit.is_delayed)
-        return target.num_delayed_constants
+        target._n_delayed_constants = n + int(target.func_unit.is_delayed)
+        return target._n_delayed_constants
 
     def refresh(
         self,
@@ -242,10 +257,11 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         See Also
         --------
-        custom_validate, validate : expression validation methods, recommended to use before
-            reindexing
-        reindex_nodes : reindexes only the nodes in the expression tree
-        reindex_delayed_constants : reindexes only the delayed constants in the expression tree
+        validate : the main method for checking if the expression is valid; recommended to use
+            before reindexing.
+        custom_validate : custom validation method for checking if the expression is valid.
+        reindex_nodes : reindexes only the nodes in the expression tree.
+        reindex_delayed_constants : reindexes only the delayed constants in the expression tree.
         """
         if validate:
             self.validate(check_structure=check_structure, from_root=from_root)
@@ -302,6 +318,41 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         return super().detach(value_detacher=value_detacher, as_root=as_root)
 
+    def copy(self, as_root: bool = True, deep: bool = False) -> Self:
+        """
+        Creates a copy of the expression tree. The value (`func_unit`) representing each node is
+        also copied.
+
+        Parameters
+        ----------
+        as_root : bool, default=True
+            If True, the copied tree will be treated as a root tree and the parent will be set to
+            None. This means that the new tree will not have any parent, and it will be a standalone
+            tree. In other words, the returned expression copy will not be related to the current
+            expression tree.
+
+            If False, the parent of the copied tree will be set to the original parent. In most
+            cases, you should **NOT** use this option, as it can lead to cross-referencing issues.
+        deep : bool, default=False
+            If True, the value (`func_unit`) at each node is deeply copied. See details in
+            :func:`psr.base.func_unit.FuncUnit.copy`.
+
+        Returns
+        -------
+        Self
+            A new instance of the expression tree with the same structure and values.
+
+        See Also
+        --------
+        detach : The base method for detaching the expression tree as a new copy.
+        psr.base.func_unit.FuncUnit.copy : the copy method for function units.
+        """
+
+        def value_detacher(x: FuncUnit[ArrayLikeT]) -> FuncUnit[ArrayLikeT]:
+            return x.copy(deep=deep)
+
+        return self.detach(value_detacher=value_detacher, as_root=as_root)
+
     def forward(
         self,
         X: ArrayLikeT,
@@ -336,7 +387,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         See Also
         --------
-        ~.base.func_unit.FuncUnit.evaluate : the evaluation method for function units
+        psr.base.func_unit.FuncUnit.evaluate : the evaluation method for function units.
         """
         return self.func_unit.forward(
             *(child.forward(X=X, C=C, **kwargs) for child in self.children),
@@ -396,7 +447,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         See Also
         --------
-        ~.base.func_unit.FuncUnit.format : the format method for function units
+        psr.base.func_unit.FuncUnit.format : the format method for function units.
         """
         child_protections = self.func_unit.protection_rules
         child_formats = (
@@ -636,9 +687,11 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         See Also
         --------
-        formulate, formulate_minimize : methods to formulate the expression as callable functions
-            for optimization with `scipy.optimize`
-        predict : method for predicting target values with the fitted values
+        formulate :  methods to formulate the expression as callable functions for optimization with
+            `scipy.optimize.curve_fit`.
+        formulate_minimize : methods to formulate the expression as callable functions for
+            optimization with `scipy.optimize.minimize`.
+        predict : method for predicting target values with the fitted values.
         """
         if self.born_fitted:
             if return_result:
@@ -700,13 +753,25 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         See Also
         --------
-        forward, __call__ : the forward and call methods for evaluating the expression with custom
-            values for the delayed constants
-        fit : the fit method to fit the model to the data
+        forward : the forward method for evaluating the expression with custom values for the
+            delayed constants.
+        __call__ : alias for the forward method.
+        fit : the fit method to fit the expression (the delayed constants) to the data.
         """
         if not self.is_fitted:
             raise ValueError("Model is not fitted yet.")
         return self.forward(X=X, C=None, **kwargs)
+
+    def trim(self) -> Self:
+        """
+        Method to trim and simplify the expression tree.
+
+        For example, a subtree of `['div', 2, 3]` can be reduced into a :class:`Constant` node with
+        value `0.666...`.
+
+        TODO: Implement the trimming logic.
+        """
+        raise NotImplementedError
 
     def iter(
         self, *types: type[FuncUnit], from_root: bool = True
@@ -730,7 +795,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         See Also
         --------
         __iter__ : the default iterator over all nodes in the expression (sub)tree rooted at the
-            current node
+            current node.
         """
         target = self.root if from_root else self
         for exp in target:
@@ -806,17 +871,18 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             Whether to initialize new function units if they are not found. The order of `types`
             also applies here - the first successful initialization will be used.
 
-            > See `~.base.func_unit.FuncUnit.integrated_identify` for more details.
+            > See :func:`psr.base.func_unit.FuncUnit.integrated_identify` for more details.
         _is_root : bool, default=True
             Whether this is a root call to build the expression tree, instead of a recursive call
             from within the method itself. This is used to determine whether to raise an error
             when the `lst` is empty or there are unused elements in the provided list after import.
 
             > This argument should in general not be used by the user directly.
+
         Returns
         -------
         Self
-            A new expression tree
+            A new :class:`Expression` instance.
 
         Raises
         ------
@@ -829,8 +895,8 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         --------
         export_list : method to export the expression tree to a list. An exported list should be
             importable with the `import_list` method.
-        ~.base.func_unit.FuncUnit.integrated_identify : method to identify function units from their
-            identities.
+        psr.base.func_unit.FuncUnit.integrated_identify : method to identify function units from
+            their identities.
         """
         if not lst:
             raise ValueError("Empty list cannot be imported.")
@@ -879,19 +945,57 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
     def visualize(
         self,
+        reindex: Literal["root", "self", False] = False,
         ax: Axes | None = None,
         with_index: bool = True,
         with_labels: bool = True,
         arrows: bool = True,
         **nxdraw_kwargs: Any,
     ) -> Axes:
-        return super().visualize(
+        """
+        Visualizes the expression rooted at this node using `networkx` and `matplotlib`. The title
+        of the returned `matplotlib.axes.Axes` will be set to the string representation of the
+        expression.
+
+        **Warning**: `is_tree` must be True to ensure correctness and avoid infinite loops.
+        `is_uniquely_indexed` must also be True to ensure that the graph is valid.
+
+        Parameters
+        ----------
+        reindex : Literal["root", "self", False], default=False
+            Whether to reindex the nodes in the graph. If "root", reindex from the root. If "self",
+            reindex from this node. If False, do not reindex.
+        ax : matplotlib.axes.Axes | None, default=None
+            The matplotlib Axes to draw the graph on. If None, a new figure and axes are created.
+        with_index : bool, default=True
+            Whether to draw node indices on the graph. If True, the index of each node will be
+            displayed in the node label. If False, only the node values will be displayed.
+        with_labels : bool, default=True
+            Whether to draw node labels (the value of the node) on the graph. See `networkx.draw`
+            for more details.
+        arrows : bool, default=True
+            Whether to draw arrows between nodes. See `networkx.draw` for more details.
+        **nxdraw_kwargs : Any
+            Additional keyword arguments to pass to the `networkx.draw` drawing function.
+
+        Returns
+        -------
+        matplotlib.axes.Axes
+            The matplotlib Axes with the drawn graph.
+        """
+        if reindex:
+            self.refresh(from_root=reindex == "root")
+
+        ax = super().visualize(
+            reindex=False,
             ax=ax,
             with_index=with_index,
             with_labels=with_labels,
             arrows=arrows,
             **nxdraw_kwargs,
         )
+        ax.set_title(self.__str__())
+        return ax
 
     def __call__(
         self,
@@ -900,24 +1004,970 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         **kwargs: Any,
     ) -> ArrayLikeT | Number:
         """
-        alias for the `forward` method
+        Alias for the `forward` method.
 
         See Also
         --------
-        forward : the forward method to evaluate the expression
-        ~.base.func_unit.FuncUnit.forward : the forward method for function units
+        forward : the forward method to evaluate the expression.
+        psr.base.func_unit.FuncUnit.forward : the forward method for function units.
         """
+        from .base.func_unit import FuncUnit
+
         return self.forward(X=X, C=C, **kwargs)
 
+    def __str__(self) -> str:
+        return self.format()
 
-class ExpressionBuilder(Generic[ArrayLikeT]):
+
+class _ExpressionTrackerLite(TypedDict, total=True):
     """
-    A builder class for constructing expression trees.
+    Typed dict class to represent a lightweight version of the expression tracker where the
+    expressions are represented with a DFS-ordered list of function unit identifiers.
+    """
+
+    expression: list[str | Number]
+    gen: int | None
+    idx: int | None
+    random_state: int | None
+    how: ExpressionHow
+
+    parent_1: list[str | Number] | None
+    parent_1_info: tuple[int | None, int | None] | None
+    parent_2: list[str | Number] | None
+    parent_2_info: tuple[int | None, int | None] | None
+
+
+class _ExpressionTrackerHeavy(TypedDict, Generic[ArrayLikeT], total=True):
+    """
+    Typed dict class to represent a heavy version of the expression tracker with full expression
+    information from the original :class:`Expression`.
+    """
+
+    expression: Expression[ArrayLikeT]
+    gen: int | None
+    idx: int | None
+    random_state: int | None
+    how: ExpressionHow
+
+    parent_1: Expression[ArrayLikeT] | None
+    parent_1_info: tuple[int | None, int | None] | None
+    parent_2: Expression[ArrayLikeT] | None
+    parent_2_info: tuple[int | None, int | None] | None
+
+
+ExpressionLikeT = list[str | Number] | Expression[ArrayLikeT]
+
+
+@dataclass(frozen=True)
+class ExpressionTracker(InstanceRegistry[tuple[int, int]], Generic[ArrayLikeT]):
+    """
+    A class to track how an :class:`Expression` instance was built to its current state in the
+    parametric symbolic regression process.
+
+    The tracker is frozen and cannot be modified after creation. To make changes, either create a
+    new instance or *cheat* by using the methods: :func:`update_gen_idx`, :func:`update_parent`,
+    :func:`update_random_state`, and :func:`update_how`. The `expression` property cannot be
+    modified.
+
+    Methods
+    -------
+    update_gen_idx : method to update the generation and index of the expression.
+    update_parent : method to update the parent expressions.
+    update_random_state : method to update the random state.
+    update_how : method to update the strategy used to create the expression.
+    to_expression : method to convert the tracker instance back to an :class:`Expression` instance.
+    to_list : method to convert the tracker instance back to a list of expression nodes.
+    to_dict : method to convert the tracker instance to a reloadable dictionary for serialization.
+    from_dict : method to load the tracker instance from a dictionary (from :func:`to_dict`).
 
     Parameters
     ----------
-    ArrayLikeT : TypeVar
-        A type variable that is bound to array-like types.
+    expression : ExpressionLikeT
+        The :class:`Expression` instance to import, or a DFS-ordered list of expression nodes
+        that can be converted into an :class:`Expression` instance.
+    gen : int | None, default=None
+        The generation number to locate/id the expression.
+    idx : int | None, default=None
+        The index number within the generation to locate/id the expression.
+    random_state : int | None, default=None
+        The random state that was used to generate the expression. Only integers or None are
+        recorded. Intermediate states are not preserved to reduce memory usage.
+    how : ExpressionHow, default=None
+        The strategy used to create the expression. An expression can be initiated in several
+        ways that require:
+
+        1. no parent: custom `seed` from user (:class:`~psr.psr.ParametricSR`); *init* method
+        from :class:`ExpressionBuilder`.
+        2. one parent: mutation methods from :class:`ExpressionBuilder`.
+        3. two parents: cross-over methods from :class:`ExpressionBuilder`.
+        4. two parents+: cross-over first and then mutation.
+
+    parent_1 : Self | ExpressionLikeT | None
+        The first parent expression, if applicable. Also referred to as an acceptor. Check the
+        details for the `how` argument.
+    parent_1_info : tuple[int | None, int | None] | None
+        The generation and index of the first parent expression, if applicable.
+    parent_2 : Self | ExpressionLikeT | None
+        The second parent expression, if applicable. Also referred to as a donor. This should
+        only be set for expressions created with cross-over. Check the details for the `how`
+        argument.
+    parent_2_info : tuple[int | None, int | None] | None
+        The generation and index of the second parent expression, if applicable.
+
+    See Also
+    --------
+    from_expression : class method to create an :class:`ExpressionTracker` instance from an
+        :class:`Expression` instance.
+    to_expression : method to convert the tracker instance back to an :class:`Expression` instance.
     """
 
-    pass
+    expression: ExpressionLikeT
+    gen: int | None = field(default=None)
+    idx: int | None = field(default=None)
+    random_state: int | None = field(default=None)
+    how: ExpressionHow = field(default=None)
+
+    parent_1: Self | ExpressionLikeT | None = field(default=None, repr=False)
+    parent_1_info: tuple[int | None, int | None] | None = field(
+        default=None, repr=False
+    )
+    parent_2: Self | ExpressionLikeT | None = field(default=None, repr=False)
+    parent_2_info: tuple[int | None, int | None] | None = field(
+        default=None, repr=False
+    )
+
+    use_registry: bool = field(default=True, repr=False)
+
+    def __post_init__(self) -> None:
+        """
+        Post-initialization method to add the created tracker instance to the class registry if
+        applicable.
+        """
+        if isinstance(self.parent_1, ExpressionTracker) and self.parent_1_info is None:
+            object.__setattr__(self, "parent_1_info", self.parent_1.unsafe_key)
+        if isinstance(self.parent_2, ExpressionTracker) and self.parent_2_info is None:
+            object.__setattr__(self, "parent_2_info", self.parent_2.unsafe_key)
+
+        gen, idx = self.gen, self.idx
+        if isinstance(gen, int) and isinstance(idx, int) and self.use_registry:
+            self.__class__.add_instance((gen, idx), self, overwrite=False)
+
+    def update_gen_idx(self, gen: int | None, idx: int | None, /) -> None:
+        """
+        Update the generation and index of the ExpressionTracker instance, and update the class
+        registry accordingly. The instance is only added to the registry if the new `(gen, idx)`
+        key is valid (both are integers) and not taken by another instance. If the instance was
+        previously in the registry with the old `(gen, idx)` key before the update, the old key will
+        be removed from the registry to ensure no conflicts.
+
+        Parameters
+        ----------
+        gen : int | None
+            The generation to set.
+        idx : int | None
+            The index to set.
+
+        Raises
+        ------
+        TypeError
+            If the `gen` or `idx` parameters are not integers or None.
+        ValueError
+            If the new `(gen, idx)` key is valid but the key has been taken by another instance.
+        """
+        old_gen, old_idx = self.gen, self.idx
+        if old_gen == gen and old_idx == idx:
+            return
+
+        if gen is not None and not isinstance(gen, int):
+            raise TypeError(f"Expected int or None for gen, got {type(gen).__name__}")
+        if idx is not None and not isinstance(idx, int):
+            raise TypeError(f"Expected int or None for idx, got {type(idx).__name__}")
+
+        if isinstance(gen, int) and isinstance(idx, int) and self.use_registry:
+            self.__class__.add_instance(
+                (gen, idx), self, check_key_mismatch=False, overwrite=False
+            )
+
+        # remove old instance from the registry if it exists
+        if isinstance(old_gen, int) and isinstance(old_idx, int):
+            self.__class__.remove_instance((old_gen, old_idx), self, error="ignore")
+
+        # update instance attributes after successful registration
+        object.__setattr__(self, "gen", gen)
+        object.__setattr__(self, "idx", idx)
+
+    def update_parent(
+        self,
+        parent: Self | ExpressionLikeT | None,
+        /,
+        parent_info: tuple[int | None, int | None] | None | _Missing = _missing,
+        which: Literal[1, 2] = 1,
+    ) -> None:
+        """
+        Update the parent of the ExpressionTracker instance.
+
+        Parameters
+        ----------
+        which : Literal[1, 2]
+            The parent to update (1 or 2).
+        parent : ExpressionLikeT | None
+            The new parent expression or None to remove the parent.
+
+        Raises
+        ------
+        TypeError
+            If the `parent` parameter is not a valid expression type.
+        """
+        if which not in (1, 2):
+            raise ValueError("can only update parent 1 or 2")
+
+        if parent is not None:
+            pass
+        elif type(parent) is self.__class__:
+            pass
+        elif isinstance(parent, Expression):
+            pass
+        elif isinstance(parent, list) and all(
+            isinstance(i, (str, int, float)) for i in parent
+        ):
+            pass
+        else:
+            raise TypeError("Invalid value for parent")
+
+        parent_prop = f"parent_{which:d}"
+        object.__setattr__(self, parent_prop, parent)
+
+        parent_info_prop = f"parent_{which:d}_info"
+        if parent_info is not _missing:
+            if parent_info is None:
+                pass
+            elif (
+                isinstance(parent_info, tuple)
+                and len(parent_info) == 2
+                and all(x is None or isinstance(x, int) for x in parent_info)
+            ):
+                if all(x is None for x in parent_info):
+                    parent_info = None
+            else:
+                raise TypeError("Invalid value for parent_info")
+            object.__setattr__(self, parent_info_prop, parent_info)
+        elif isinstance(parent, self.__class__):
+            parent_info = parent.unsafe_key
+            if all(x is None for x in parent_info):
+                parent_info = None
+            object.__setattr__(self, parent_info_prop, parent_info)
+
+    def update_random_state(self, random_state: int | None, /) -> None:
+        """
+        Update the random state of the :class:`ExpressionTracker` instance. Only an integer can be
+        accepted; all other values will be regarded as None.
+
+        Parameters
+        ----------
+        random_state : int | None
+            The new random state to set. Non-integer values will be regarded as None.
+
+        Raises
+        ------
+        TypeError
+            If the `random_state` parameter is not an integer or None.
+        """
+        if random_state is not None and not isinstance(random_state, int):
+            raise TypeError("Invalid value for random_state")
+        object.__setattr__(self, "random_state", random_state)
+
+    def update_how(self, how: ExpressionHow, /) -> None:
+        """
+        Update the `how` attribute of the :class:`ExpressionTracker` instance.
+
+        Parameters
+        ----------
+        how : ExpressionHow
+            The new `how` value to set.
+
+        Raises
+        ------
+        TypeError
+            If the `how` parameter is not a valid expression builder type.
+        """
+        if isinstance(how, str):
+            pass
+        elif (
+            isinstance(how, tuple)
+            and len(how) == 2
+            and all(isinstance(h, str) for h in how)
+        ):
+            pass
+        elif how is None:
+            pass
+        else:
+            raise ValueError("Invalid value for how")
+
+        object.__setattr__(self, "how", how)
+
+    @property
+    def has_valid_key(self) -> bool:
+        """
+        Check if the ExpressionTracker instance has a valid key/identifier. This requires both the
+        generation and index to be set as valid integers.
+
+        Returns
+        -------
+        bool
+            True if the instance has a valid key/identifier, False otherwise.
+        """
+        return isinstance(self.gen, int) and isinstance(self.idx, int)
+
+    @property
+    def unsafe_key(self) -> tuple[int | None, int | None]:
+        """
+        The unsafe key to identify the ExpressionTracker instance in the class registry.
+        This key may contain None values if the generation or index is not set.
+
+        Returns
+        -------
+        tuple[int | None, int | None]
+            The generation and index of the instance, or None if not set.
+        """
+        return (self.gen, self.idx)
+
+    @property
+    def key(self) -> tuple[int, int]:
+        """
+        The key to identify the ExpressionTracker instance in the class registry.
+
+        Returns
+        -------
+        tuple[int, int]
+            The generation and index of the instance. The tuple can be used to uniquely identify
+            the instance in the class registry.
+
+        Raises
+        ------
+        ValueError
+            If the instance does not have a valid key/identifier.
+        """
+        if not isinstance(self.gen, int) or not isinstance(self.idx, int):
+            raise ValueError(
+                f"The {self.__class__.__name__} instance does not have a valid key "
+                "to identify itself."
+            )
+        return (self.gen, self.idx)
+
+    def to_expression(
+        self,
+        types: Iterable[type["FuncUnit"]] = (
+            Operation,
+            Variable,
+            Constant,
+            DelayedConstant,
+        ),
+        custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
+        init: bool = False,
+        **kwargs: Any,
+    ) -> Expression[ArrayLikeT]:
+        """
+        Convert the :class:`ExpressionTracker` instance back into an :class:`Expression` instance.
+        If the tracker was initialized with an expression, instead of a list of function unit nodes,
+        the original expression will be returned. Otherwise, the node list will be used to construct
+        a new expression.
+
+        See Also
+        --------
+        Expression.import_list : the base method for importing expressions from a node list (DFS).
+        to_list : method to export the tracked expression to a list of function unit identities.
+        """
+        if isinstance((expression := self.expression), Expression):
+            return expression
+        return Expression.import_list(
+            expression,
+            types=types,
+            custom_registry=custom_registry,
+            init=init,
+            **kwargs,
+        )
+
+    def to_list(self) -> list[str | Number]:
+        """
+        Export the tracked expression to a DFS-ordered list of function unit identities.
+
+        Returns
+        -------
+        list[str | Number]
+            The exported list of function unit identities.
+
+        See Also
+        --------
+        to_expression : method to convert the tracked expression back into an :class:`Expression`
+            instance.
+        psr.base.FuncUnit.integrated_identify : method to identify a function identity back to a
+            :class:`psr.base.FuncUnit` instance.
+        """
+        expression = self.expression
+        if isinstance(expression, Expression):
+            return expression.export_list(simple=True)
+        return expression
+
+    def to_dict(self) -> _ExpressionTrackerLite:
+        """
+        Export the tracker instance to a reloadable dictionary for serialization.
+
+        Returns
+        -------
+        _ExpressionTrackerLite
+            A lightweight representation of the tracker instance for serialization.
+
+        See Also
+        --------
+        from_dict : method to load the tracker instance from a dictionary (from :func:`to_dict`).
+        to_expression : method to convert the tracker instance back to an :class:`Expression`
+            instance.
+        to_list : method to convert the tracker instance back to a list of expression nodes.
+        """
+
+        p_list: list[list[str | Number] | None] = []
+        for parent in (self.parent_1, self.parent_2):
+            if isinstance(parent, ExpressionTracker):
+                p_list.append(parent.to_list())
+            elif isinstance(parent, Expression):
+                p_list.append(parent.export_list(simple=True))
+            else:
+                p_list.append(parent)
+
+        return {
+            "expression": self.to_list(),
+            "gen": self.gen,
+            "idx": self.idx,
+            "random_state": self.random_state,
+            "how": self.how,
+            "parent_1": p_list[0],
+            "parent_1_info": self.parent_1_info,
+            "parent_2": p_list[1],
+            "parent_2_info": self.parent_2_info,
+        }
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: _ExpressionTrackerLite,
+        /,
+        create_expression: bool = False,
+        types: Iterable[type["FuncUnit"]] = (
+            Operation,
+            Variable,
+            Constant,
+            DelayedConstant,
+        ),
+        custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
+        init: bool = False,
+        **kwargs: Any,
+    ) -> Self:
+        """
+        Load an :class:`ExpressionTracker` instance from a dictionary, typically obtained from the
+        :func:`to_dict` method.
+
+        **Warning**: the values in the provided list may be used directly in the returned tracker
+        instance and this may bring *cross-referencing* issues. Provide a (deep)copy of the input
+        dictionary if you need to avoid this.
+
+        Parameters
+        ----------
+        data : _ExpressionTrackerLite
+            The dictionary representation of the tracker instance.
+        create_expression : bool, default=False
+            When importing the expressions (the expression itself and its parents), whether to
+            create :class:`Expression` instances, or leave them as the original lists.
+        types : Iterable[type["FuncUnit"]]
+            The subclasses of `FuncUnit` to consider **in order** during identification of the
+            function unit identities in the lists. The first match is returned.
+        custom_registry : dict[str | Number, FuncUnit[ArrayLikeT]] | None, default=None
+            A custom registry for mapping identities to function units.
+        init : bool, default=False
+            Whether to initialize new function units if they are not found. The order of `types`
+            also applies here - the first successful initialization will be used.
+
+            > See :func:`psr.base.func_unit.FuncUnit.integrated_identify` for more details.
+        **kwargs: Any
+            Additional keyword arguments to pass to the constructor.
+
+        See Also
+        --------
+        Expression.import_list : method to load an expression from a list representation.
+        to_dict : method to convert the tracker instance to a dictionary representation.
+        to_expression : method to convert the tracker instance back to an :class:`Expression`
+            instance.
+        to_list : method to convert the tracker instance back to a list of expression nodes.
+        """
+        if not create_expression:
+            return cls(**data, **kwargs)
+
+        new_data = cast(_ExpressionTrackerHeavy[ArrayLikeT], data.copy())
+        for key in ("expression", "parent_1", "parent_2"):
+            if (value := data[key]) is None:
+                if key == "expression":
+                    raise ValueError("Expression is required.")
+                continue
+            new_data[key] = Expression.import_list(
+                value, types=types, custom_registry=custom_registry, init=init
+            )
+        return cls(**new_data, **kwargs)
+
+
+class ExpressionBuilderTracker:
+    """
+    A decorator for automatically generating :class:`ExpressionTracker` instances in the genetic
+    programming pipeline.
+
+    When using the decorator, the function being decorated only needs to return the expression
+    generated in the process (e.g., cross-over, mutation). The function should take two positional
+    arguments: the first parent and the second parent (optional), and accept the keyword arguments:
+    `random_state`, `return_tracker`, and `tracker_props`.
+
+    See :func:`process_func_return` for more details on the requirements for the signature of the
+    decorated function and how the return value from the function is processed.
+
+    Examples
+    --------
+    .. code-block:: python
+
+        # use the decorator directly; the func name will be used as the method name
+        @ExpressionBuilderTracker
+        def my_expression_builder(parent_1, parent_2=None, /, *args, **kwargs):
+            # Build and return the expression
+            return expression
+
+        expression, tracker = my_expression_builder(parent_1, parent_2, return_tracker=True)
+        print(tracker.how)  # "my_expression_builder"
+
+        # customize the name for the builder method
+        @ExpressionBuilderTracker(how="custom_builder")
+        def my_expression_builder(parent_1, parent_2=None, /, *args, **kwargs):
+            # Build and return the expression
+            return expression
+
+        expression, tracker = my_expression_builder(parent_1, parent_2, return_tracker=True)
+        print(tracker.how)  # "custom_builder"
+
+        # the decorator also works for class methods
+        class MyClass:
+            @ExpressionBuilderTracker
+            def my_method(self, parent_1, parent_2=None, /, *args, **kwargs):
+                # Build and return the expression
+                return expression
+
+        instance = MyClass()
+        expression, tracker = instance.my_method(parent_1, parent_2, return_tracker=True)
+        print(tracker.how)  # "my_method"
+    """
+
+    def __init__(self, func=None, /, *, how: ExpressionHow = None):
+        self.func = func
+        if isinstance(how, str):
+            pass
+        elif (
+            isinstance(how, tuple)
+            and len(how) == 2
+            and all(isinstance(h, str) for h in how)
+        ):
+            pass
+        elif how is None:
+            pass
+        else:
+            raise TypeError(f"Expected string for how, got {type(how).__name__}")
+        self.how = how
+        if func:
+            update_wrapper(self, func)
+
+    def __call__(
+        self,
+        *args,
+        **kwargs: Any,
+    ) -> Any:
+        func = self.func
+        if func is None:
+            func = args[0]
+            self.func = func
+            update_wrapper(self, func)
+            return self
+
+        func_return = func(*args, **kwargs)
+        return self.process_func_return(func, func_return, *args, **kwargs)
+
+    def __get__(self, instance, owner):
+        """
+        Ensure `self.func` binds correctly as a method.
+        """
+        if instance is None:
+            # Accessed via class: return the decorator itself
+            return self
+
+        # Ensure `self.func` is not None before binding
+        func = self.func
+        if func is None:
+            raise TypeError(
+                f"{self.__class__.__name__} object has no function to bind."
+            )
+
+        # Bind function to instance: like functools.partial(self.func, instance)
+        def bound(*args, **kwargs):
+            func_return = func(instance, *args, **kwargs)
+            return self.process_func_return(func, func_return, *args, **kwargs)
+
+        update_wrapper(bound, func)
+        return bound
+
+    def process_func_return(
+        self,
+        func,
+        func_return,
+        parent_1,
+        parent_2=None,
+        /,
+        *args,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: bool = False,
+        tracker_props: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ):
+        """
+        Process the return value of the decorated function and create an :class:`ExpressionTracker`
+        instance if requested.
+
+        The decorated function should have a signature that includes the following parameters:
+
+        - `parent_1`: The first parent expression.
+        - `parent_2`: The second parent expression (optional).
+        - `*args`: Any additional positional arguments.
+        - `random_state`: The random state for reproducibility (optional).
+        - `return_tracker`: Whether to return an :class:`ExpressionTracker` instance (optional).
+        - `tracker_props`: Additional properties to customize the :class:`ExpressionTracker`
+          (optional).
+        - `**kwargs`: Any additional keyword arguments.
+
+        The decorated function should only return an :class:`Expression` instance.
+        """
+        expression = func_return
+        if not return_tracker:
+            return expression
+
+        tracker_props = tracker_props or {}
+        tracker_props.setdefault("use_registry", True)
+        tracker = ExpressionTracker(
+            expression=expression,
+            random_state=random_state if isinstance(random_state, int) else None,
+            how=self.how or func.__name__,
+            parent_1=parent_1,
+            parent_2=parent_2,
+            **tracker_props,
+        )
+        return expression, tracker
+
+
+@dataclass(frozen=True)
+class ExpressionBuilder(Generic[ArrayLikeT]):
+    """
+    A builder class for constructing an :class:`Expression` instance in the parametric symbolic
+    regression pipeline.
+
+    Parameters
+    ----------
+    psr_collection : PSRCollection[ArrayLikeT], default=PSRCollection()
+        The collection of function units available for building expressions. See details in
+        :class:`PSRCollection`.
+    min_height : int, default=0
+        The minimum height of an expression allowed. A expression tree with a single root node has
+        height of 0.
+    max_height : int, default=5
+        The maximum height of an expression allowed. Assuming a function unit can take a max of 2
+        children, then the expression can have a maximum number of nodes of
+        :math:`2^{5+1} - 1 = 63`.
+    init_probs: tuple[float, float, float] | None, default=None
+        The probabilities associated with each initialization method (`random`, `balanced`, `full`).
+
+    """
+
+    psr_collection: PSRCollection[ArrayLikeT] = field(
+        default_factory=PSRCollection[ArrayLikeT]
+    )
+    min_height: int = field(default=0)
+    max_height: int = field(default=5)
+    init_probs: tuple[float, float, float] | None = None
+
+    init_methods: tuple[
+        ExpressionInitOptions, ExpressionInitOptions, ExpressionInitOptions
+    ] = field(default=("random", "balanced", "full"), init=False, repr=False)
+    _init_weights: NDArray[np.float64] = field(
+        default_factory=lambda: np.ones(3, dtype=np.float64), init=False, repr=False
+    )
+
+    def __post_init__(self) -> None:
+        """
+        Post initialization processing to set the initial probabilities of the initialization
+        methods. The probabilities are normalized to sum to 1.
+        """
+        probs = self.init_probs
+        if probs is None:
+            probs = [1] * 3
+        probs = np.array(probs, dtype=np.float64)
+        if np.any(probs < 0) or np.allclose(probs, 0):
+            raise ValueError(
+                "Invalid initial probabilities. Must be non-negative and "
+                "have at least one non-zero element."
+            )
+        self._init_weights[:] = probs / probs.sum()
+
+    @property
+    def init_weights(self) -> NDArray[np.float64]:
+        """
+        The weights associated with each initialization method for random selection. Currently,
+        only `random`, `balanced`, and `full` methods are supported.
+
+        Returns
+        -------
+        NDArray[np.float64]
+            The normalized weights for each initialization method.
+        """
+        return self._init_weights
+
+    @overload
+    def init(
+        self,
+        method: ExpressionInitOptions | str | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[True],
+        _is_root: bool = True,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+    @overload
+    def init(
+        self,
+        method: ExpressionInitOptions | str | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[False] = False,
+        _is_root: bool = True,
+    ) -> Expression[ArrayLikeT]: ...
+
+    def init(
+        self,
+        method: ExpressionInitOptions | str | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: bool = False,
+        tracker_props: dict[str, Any] | None = None,
+        _is_root: bool = True,
+    ) -> (
+        Expression[ArrayLikeT]
+        | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+    ):
+        """
+        Initialize an :class:`Expression` with the specified parameters.
+
+        Parameters
+        ----------
+        method : ExpressionInitOptions | str  | None, default=None
+            The initialization method to use, one of:
+
+            1. `random`: randomly grow the expression between the min and max heights.
+            2. `balanced`: grow the expression in a balanced manner. The expression tree should grow
+            to the maximum height but not required to grow fully.
+            3. `full`: fully grow the expression to the maximum height. All leaf nodes must be
+            at the maximum height.
+            4. *None*: randomly select an initialization method from the above options.
+
+        min_height : int | None, default=None
+            The minimum height of the expression. If None, use the default minimum height.
+        max_height : int | None, default=None
+            The maximum height of the expression. If None, use the default maximum height.
+        random_state : RngGeneratorSeed | None, default=None
+            The random seed to use for initialization. A *None* value does not set a seed.
+        return_tracker : bool, default=False
+            Whether to return an expression tracker showing how the expression was initialized,
+            along with the expression.
+        tracker_props : dict[str, Any] | None = None
+            Additional properties to pass to the expression tracker for initialization. See
+            :class:`ExpressionTracker` for more details. Cannot include the following keys:
+            *expression*, *random_state*, and *how*.
+        _is_root : bool, default=True
+            Whether this initialization is called to generate a root expression. This is an internal
+            flag used to control the behavior of the initialization process and avoid repeated
+            refreshing of the subtree expressions. You should not modify this flag in most cases.
+        **tracker_props : Any
+            Additional properties to pass to the :class:`ExpressionTracker`.
+
+        Returns
+        -------
+        Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+            The initialized expression (and the expression tracker, if requested).
+
+        See Also
+        --------
+        psr_collection : The collection of function units available for initialization.
+        min_height : The minimum height of the expression.
+        max_height : The maximum height of the expression.
+        init_weights : The weights associated with each initialization method for random selection.
+        ExpressionTracker : The tracker class used to monitor the initialization process.
+        """
+        rng = np.random.default_rng(random_state)
+        if method is None:
+            choices = self.init_methods
+            init_method = choices[rng.choice(len(choices), p=self.init_weights)]
+        else:
+            if method not in self.init_methods:
+                raise ValueError(
+                    f"Invalid initialization method: {method}. "
+                    f"Supported methods: {self.init_methods}."
+                )
+            init_method = method
+
+        min_height = self.min_height if min_height is None else min_height
+        max_height = self.max_height if max_height is None else max_height
+
+        min_h, max_h = max(0, min_height), max(0, max_height)
+        if min_h > max_h:
+            raise ValueError("Invalid height range.")
+
+        # do we terminate here or grow further?
+        if max_h == 0:
+            terminate = True
+        elif min_h > 0:
+            terminate = False
+        elif init_method == "random":
+            terminate = bool(rng.choice(2))
+        elif init_method == "balanced":
+            terminate = False
+        elif init_method == "full":
+            terminate = False
+        else:
+            raise ValueError(f"Invalid initialization method: {init_method}.")
+
+        if terminate:
+            expression = Expression(self.psr_collection.nselect(rng))
+        else:
+            func_unit = self.psr_collection.pselect(rng)
+            expression = Expression(func_unit)
+
+            arity = func_unit.arity
+            if init_method == "balanced":
+                child_methods = ["full"] + ["random"] * (arity - 1)
+            else:  # random or full
+                child_methods = [init_method] * arity
+            for method in child_methods:
+                expression.add_child(
+                    self.init(
+                        method,
+                        min_height=min_h - 1,
+                        max_height=max_h - 1,
+                        random_state=rng,
+                        return_tracker=False,
+                        _is_root=False,
+                    )
+                )
+
+        if _is_root:
+            expression.refresh()
+
+        if not return_tracker:
+            return expression
+
+        tracker_props = tracker_props or {}
+        tracker_props.setdefault("use_registry", True)
+        tracker = ExpressionTracker(
+            expression=expression,
+            random_state=random_state if isinstance(random_state, int) else None,
+            how=f"init-{init_method}",
+            **tracker_props,
+        )
+        return expression, tracker
+
+    @overload
+    def reproduction(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[True],
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+    @overload
+    def reproduction(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[False] = False,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+
+    @ExpressionBuilderTracker
+    def reproduction(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: bool = False,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> (
+        Expression[ArrayLikeT]
+        | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+    ):
+        """
+        Create a new :class:`Expression` by reproduction from a parent expression and return it. If
+        requested, an :class:`ExpressionTracker` instance will also be returned.
+
+        Parameters
+        ----------
+        parent_1 : Expression | ExpressionTracker[ArrayLikeT]
+            The primary parent expression. This will be used as the basis for the new expression. If
+            the parent is provided as a :class:`ExpressionTracker`, its underlying expression will
+            be used, as well as its tracking information when building the return tracker.
+        parent_2 : Expression | ExpressionTracker[ArrayLikeT] | None
+            The secondary parent expression with a similar role as `parent_1`. For a reproduction,
+            the second parent is not needed and will not be used.
+        min_height : int | None, default=None
+            The minimum height of the new expression. Not applicable here.
+        max_height : int | None, default=None
+            The maximum height of the new expression. Not applicable here.
+        enforce_height : bool, default=True
+            Whether to enforce the height constraints during reproduction. Not applicable here.
+        random_state : RngGeneratorSeed | None, default=None
+            The random state to use. Not applicable here.
+        tracker_props : dict[str, Any] | None, default=None
+            Additional properties to use when creating the tracker. See :class:`ExpressionTracker`.
+
+        Returns
+        -------
+        Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+            The newly created expression (and its tracker, if requested).
+        """
+        if isinstance(parent_1, Expression):
+            expression = parent_1.copy()
+        else:
+            expression = parent_1.to_expression().copy()
+
+        expression.refresh()
+        return expression

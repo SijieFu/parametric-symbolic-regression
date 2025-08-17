@@ -38,6 +38,7 @@ import warnings
 import numpy as np
 from numpy.typing import NDArray
 
+from .base import InstanceRegistry
 from .formatter import Formatter
 from ..typing import ArrayLike, Number
 
@@ -78,6 +79,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
     a context manager to temporarily allow mutations.
 
     **When subclassing `FuncUnit`**
+
     - consider the `immutable` parameter and its implications for your subclass.
     - implement the `evaluate` method and follow the same signature as the base class.
     - implement the `reinit` method for getting a new **non-singleton** instance of the same
@@ -94,7 +96,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
             Whether the class instances should be immutable.
         """
         cls._immutable = immutable
-        cls.mutation_error = ValueError(
+        cls._mutation_error = ValueError(
             f"{cls.__name__} is immutable and cannot be modified. "
             "Use context manager `with <instance>.mutate()` to temporarily allow modifications."
         )
@@ -149,7 +151,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
 
         See Also
         --------
-        identify : method to retrieve the corresponding constant object using an identity
+        identify : method to retrieve the corresponding constant object using an identity.
         """
         return self.name
 
@@ -184,7 +186,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
             - If the new arity is not a non-negative integer.
         """
         if self.is_immutable and hasattr(self, "_arity"):
-            raise self.mutation_error
+            raise self._mutation_error
 
         if not isinstance(new_arity, int) or new_arity < 0:
             raise ValueError(
@@ -356,7 +358,8 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
 
         See Also
         --------
-        forward, __call__ : Alias methods for compatibility with PyTorch's `forward` method.
+        forward : alias method for compatibility with PyTorch's `forward` method.
+        __call__ : alias method for compatibility with PyTorch's `__call__` method.
         """
         raise NotImplementedError("Subclasses must implement this method.")
 
@@ -401,6 +404,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         """
         Alias for `evaluate` to evaluate the function unit, for compatibility with PyTorch's
         `forward` method.
+
         Evaluate the function unit with the given arguments.
 
         Parameters
@@ -423,7 +427,8 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
 
         See Also
         --------
-        evaluate, __call__ : Alias methods for compatibility with PyTorch's `forward` method.
+        evaluate : the base method for implementing the forward pass.
+        __call__ : alias method for compatibility with PyTorch's `__call__` method.
         """
         return self.evaluate(*args, X=X, C=C, **kwargs)
 
@@ -438,6 +443,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         """
         Alias for the `forward` method to evaluate the function unit, for compatibility with
         PyTorch's `__call__` method.
+
         Evaluate the function unit with the given arguments.
 
         Parameters
@@ -460,7 +466,9 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
 
         See Also
         --------
-        evaluate, forward : Alias methods for compatibility with PyTorch's `forward` method.
+        evaluate : the base method for implementing the forward pass.
+        forward : the base method for implementing the forward pass for compatibility with
+            PyTorch's `forward` method.
         """
         return self.forward(*args, X=X, C=C, **kwargs)
 
@@ -672,7 +680,10 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
 
 
 class SingletonFuncUnit(
-    FuncUnit[ArrayLikeT], Generic[ArrayLikeT, HashableT], immutable=True
+    FuncUnit[ArrayLikeT],
+    InstanceRegistry[HashableT],
+    Generic[ArrayLikeT, HashableT],
+    immutable=True,
 ):
     """
     A base class for singleton function units.
@@ -700,6 +711,8 @@ class SingletonFuncUnit(
         A class-level dictionary that stores all instances of the function unit, keyed by their
         names or custom hashable keys. Do not open this dictionary directly; use the provided
         methods to interact with function unit instances.
+
+        See :class:`psr.base.base.InstanceRegistry` for more information.
     key : Hashable
         The key/name of the function unit.
     immutable : bool
@@ -707,15 +720,6 @@ class SingletonFuncUnit(
         after creation/initialization. This can be used to prevent accidental modification of the
         function unit after it has been created.
     """
-
-    _instances: dict[HashableT, Self] = {}
-
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        """
-        subclassing hook to create a new instance dictionary for each subclass.
-        """
-        cls._instances: dict[HashableT, Self] = {}
-        super().__init_subclass__(**kwargs)
 
     @abstractmethod
     def __new__(
@@ -726,239 +730,6 @@ class SingletonFuncUnit(
         implement the singleton pattern.
         """
         return super().__new__(cls)
-
-    @property
-    @abstractmethod
-    def key(self) -> HashableT:
-        """
-        Get the key/name of the function unit. By default, the `name` property of the instance is
-        used as its key. The `key` property is used when removing the instance from the class-level
-        dictionary of instances. Subclasses should customize this property if the key is different
-        from the `name` property.
-
-        This property should be overridden in subclasses to provide a custom key, if the subclass
-        uses a different key than the `name` property.
-
-        Returns
-        -------
-        str
-            The key/name of the function unit.
-
-        See Also
-        --------
-        remove_instance, __del__ : Methods for deleting instances of the function unit.
-        """
-        raise NotImplementedError
-
-    @property
-    def is_singleton(self) -> bool:
-        """
-        Check if the function unit is a singleton.
-
-        Returns
-        -------
-        bool
-            True if the function unit is a singleton, False otherwise (default: True).
-
-        See Also
-        --------
-        copy : method to make a copy of the function unit. The copy of a singleton is itself.
-        """
-        if self.has_instance(self.key, self):
-            return True
-        return False
-
-    @classmethod
-    def get_all_instances(cls) -> dict[HashableT, Self]:
-        """
-        Get all instances of the function unit.
-
-        **Warning**: This method returns the original class-level dictionary of instances. You
-        should not modify this dictionary directly, as it may lead to unexpected behavior.
-
-        Returns
-        -------
-        dict[HashableT, Self]
-            A dictionary containing all instances of the function unit, where the keys are the names
-            of the function units and the values are the instances themselves.
-        """
-        return cls._instances
-
-    @classmethod
-    def get_instance(cls, key: HashableT, default: None | Self = None) -> Self | None:
-        """
-        Get an instance of the function unit by its key/name.
-
-        Parameters
-        ----------
-        key : HashableT
-            The key/name of the function unit.
-        default : None | Self, optional
-            The default value to return if the function unit does not exist. If None, it will return
-            None if the function unit does not exist.
-
-        Returns
-        -------
-        Self | None
-            The instance of the function unit if it exists, otherwise None.
-
-        Parameters
-        ----------
-        name : str
-            The name of the function unit.
-
-        Returns
-        -------
-        Self | None
-            The instance of the function unit if it exists, otherwise None.
-        """
-        return cls._instances.get(key, default)
-
-    @classmethod
-    def has_instance(cls, key: HashableT, value: Self | None = None) -> bool:
-        """
-        Check if an instance of the function unit with the given key (and value) exists in the
-        singleton registry. Non-singleton instances are not tracked.
-
-        Parameters
-        ----------
-        key : HashableT
-            The key/name of the function unit.
-        value : Self | None, optional
-            The value/instance of the function unit. The value is only checked when provided.
-
-        Returns
-        -------
-        bool
-            True if an instance with the given key (and value) exists in the singleton registry.
-        """
-        if value is None:
-            return key in cls._instances
-        return cls._instances.get(key, None) is value
-
-    @classmethod
-    def add_instance(
-        cls, key: HashableT, instance: Self, *, overwrite: bool = False
-    ) -> Self:
-        """
-        Add an instance of the function unit to the class-level instances dictionary.
-
-        Parameters
-        ----------
-        key : Hashable
-            The key/name of the function unit.
-        instance : Self
-            The instance of the function unit to be added.
-        overwrite : bool, default=False (keyword-only)
-            Whether to overwrite an existing instance with the same key/name. If False and an
-            instance with the same key/name already exists, a ValueError will be raised.
-
-        Returns
-        -------
-        Self
-            The instance of the function unit that was added.
-
-        Raises
-        ------
-        ValueError
-            If an instance with the same key/name already exists and `overwrite` is False.
-        """
-        if not overwrite and key in cls._instances:
-            raise ValueError(
-                f"`{cls.__name__}` instance with key/name '{key}' already exists. "
-                "Use `overwrite=True` to overwrite the existing instance."
-            )
-        cls._instances[key] = instance
-        return instance
-
-    @classmethod
-    def remove_instance(
-        cls,
-        key: HashableT,
-        value: Self | None = None,
-        /,
-        *,
-        error: Literal["raise", "ignore"] = "raise",
-    ) -> None:
-        """
-        Remove an instance of the function unit from the class-level instances dictionary.
-
-        Parameters
-        ----------
-        key : Hashable
-            The key/name of the function unit to be removed.
-        value : Self | None, optional
-            The value/instance of the function unit to be removed. If None, the key is used to find
-            the instance to remove. If provided, both the `key` and `value` must match an existing
-            instance for removal to succeed.
-        error : Literal["raise", "ignore"], default="raise"
-            The error handling strategy when the function unit with the specified key/name does not
-            exist. If "raise", a KeyError will be raised. If "ignore", no action will be taken.
-
-        Raises
-        ------
-        KeyError
-            If `error` is "raise", and one of the follow errors happens:
-            - the function unit with the specified key/name does not exist.
-            - the function unit with the specified `value` does not exist, if provided.
-        """
-        if not key in cls._instances:
-            if error == "raise":
-                raise KeyError(f"Function unit with key/name '{key}' does not exist.")
-            return
-
-        if value is not None and value is not cls._instances[key]:
-            if error == "raise":
-                raise KeyError(f"Function unit '{value}' does not exist.")
-            return
-
-        del cls._instances[key]
-
-    @classmethod
-    def remove_all_instances(cls) -> None:
-        """
-        Remove all instances of the function unit from the class-level instances dictionary.
-
-        **Danger**: This operation will remove all instances without any confirmation.
-        """
-        cls._instances.clear()
-
-    @classmethod
-    def rename_instance(cls, old_key: HashableT, new_key: HashableT, /) -> None:
-        """
-        Rename an existing instance of the function unit.
-
-        Parameters
-        ----------
-        old_key : HashableT
-            The current key/name of the function unit.
-        new_key : HashableT
-            The new key/name for the function unit.
-
-        Raises
-        ------
-        KeyError
-            If the function unit with the specified old_key/name does not exist.
-        ValueError
-            If an instance with the new_key/name already exists.
-        """
-        if old_key == new_key:
-            return
-
-        old_value = cls.get_instance(old_key, None)
-        if old_value is None:
-            raise KeyError(
-                f"Function unit {cls.__name__} with key/name '{old_key}' does not exist."
-            )
-
-        new_value = cls.get_instance(new_key, None)
-        if new_value is not None and new_value is not old_value:
-            raise ValueError(
-                f"A different function unit {cls.__name__} with key/name '{new_key}' already "
-                "exists. Remove it first to proceed."
-            )
-
-        cls._instances[new_key] = cls._instances.pop(old_key)
 
     def to_singleton(self) -> Self:
         """
@@ -976,17 +747,6 @@ class SingletonFuncUnit(
         if not self.is_singleton:
             self.add_instance(self.key, self)
         return self
-
-    def __del__(self) -> None:
-        """
-        Destructor for the singleton function unit. This method is called when the instance is
-        deleted. It removes the instance from the class-level instances dictionary.
-
-        See Also
-        --------
-        key : the key for the function unit instance.
-        """
-        self.__class__.remove_instance(self.key, self, error="ignore")
 
 
 class IndexedFuncUnit(ABC):
@@ -1236,7 +996,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
     def key(self) -> str:
         """
         Alias for `name`. The `key` is used to identify the operation instance in the class-level
-        instances dictionary.
+        instance regictry (`dict`).
         """
         return self.name
 
@@ -1277,7 +1037,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             raise RuntimeError(
                 f"Failed to create a new instance of {cls.__name__} with name '{name}'."
             )
-        cls.add_instance(name, instance, overwrite=overwrite)
+        cls.add_instance(name, instance, check_key_mismatch=False, overwrite=overwrite)
         return instance
 
     def __init__(
@@ -1317,8 +1077,8 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             A template/formatter for the operation, used for formatting the mathematical expression
             that uses this operation.
 
-            See the `Formatter` class in `~.base.formatter.Formatter` for more details. If a tuple
-            is provided, it should contain:
+            See the `Formatter` class in :class:`psr.base.formatter.Formatter` for more details. If
+            a tuple is provided, it should contain:
             - `template: str`: The template string to use for formatting.
             - `protection_rules: Sequence[bool]`: The protection rules to apply to the formatted
             string.
@@ -1401,7 +1161,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             - If there is a conflict with an existing instance.
         """
         if self.is_immutable and hasattr(self, "_name"):
-            raise self.mutation_error
+            raise self._mutation_error
 
         if not new_name.isidentifier() or new_name[-1].isdigit():
             raise ValueError(
@@ -1495,7 +1255,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             - If the value is not serializable using `pickle`.
         """
         if self.is_immutable and hasattr(self, "_operation"):
-            raise self.mutation_error
+            raise self._mutation_error
 
         if not callable(value):
             raise ValueError(
@@ -1729,7 +1489,7 @@ class Variable(
     def key(self) -> int:
         """
         Alias for `index`. The `key` is used to identify the variable instance in the class-level
-        instances dictionary.
+        instance regictry (`dict`).
         """
         return self.index
 
@@ -1765,7 +1525,7 @@ class Variable(
             return instance
 
         instance = super().__new__(cls)
-        cls.add_instance(index, instance, overwrite=overwrite)
+        cls.add_instance(index, instance, check_key_mismatch=False, overwrite=overwrite)
         return instance
 
     def __init__(
@@ -1863,7 +1623,7 @@ class Variable(
             - If the value is not a non-negative integer.
         """
         if self.is_immutable and hasattr(self, "_index"):
-            raise self.mutation_error
+            raise self._mutation_error
 
         if value < 0:
             raise ValueError(
@@ -2120,7 +1880,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
     def key(self) -> Number:
         """
         Alias for `value`. The `key` is used to identify the constant instance in the class-level
-        instances dictionary.
+        instance regictry (`dict`).
         """
         return self.value
 
@@ -2147,8 +1907,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         if not singleton:
             return super().__new__(cls)
 
-        instance = cls.get_instance(value, None)
-        if instance is not None and not overwrite:
+        if (instance := cls.get_instance(value)) and not overwrite:
             if not no_warning:
                 warnings.warn(
                     f"Constant with value {value} already exists. Returning existing instance. "
@@ -2157,7 +1916,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             return instance
 
         instance = super().__new__(cls)
-        cls._instances[value] = instance
+        cls.add_instance(value, instance, check_key_mismatch=False, overwrite=overwrite)
         return instance
 
     def __init__(
@@ -2254,7 +2013,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
 
         See Also
         --------
-        identify : method to retrieve the corresponding constant object using an identity
+        identify : method to retrieve the corresponding constant object using an identity.
         """
         return self.value
 
@@ -2289,7 +2048,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             - If there is a conflict with an existing constant.
         """
         if self.is_immutable and hasattr(self, "_value"):
-            raise self.mutation_error
+            raise self._mutation_error
 
         # check if the value is finite
         if not np.isfinite(new_value):
@@ -2587,6 +2346,9 @@ class DelayedConstant(
     _initial_guess: float = 0.0
     _bounds: tuple[float | None, float | None] = (None, None)
     _weight: int | float = 1.0
+
+    # by default, the index of delayed constants is None until it is set
+    _index: int | None = None
 
     def __init_subclass__(
         cls,
@@ -3143,7 +2905,7 @@ class DelayedConstant(
             A string representation of the delayed constant.
         """
         if (fitted_value := self.fitted_value) is not None:
-            return f"{self.name} ({fitted_value:.3g})"
+            return f"{self.name}@{fitted_value:.3g}"
         return self.name
 
     def __eq__(self, other: object) -> bool:
