@@ -49,7 +49,7 @@ FuncUnitT = TypeVar("FuncUnitT", bound=FuncUnit)
 T = TypeVar("T")
 
 ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray)
-FuncUnitTypes: TypeAlias = (
+FuncUnitTypes = (
     Operation[ArrayLikeT]
     | Variable[ArrayLikeT]
     | Constant[ArrayLikeT]
@@ -1689,7 +1689,7 @@ class PSRCollection(
         variables: Collection[int, Variable[ArrayLikeT]] | None = None,
         constants: Collection[Number, Constant[ArrayLikeT]] | None = None,
         delayed_constants: Collection[str, DelayedConstant[ArrayLikeT]] | None = None,
-        weights: Sequence[float] | None = None,
+        weights: Sequence[float] | None = (1.0, 1.0, 1.0, 0.5),
     ) -> None:
         """
         Initialize the PSRCollection with operations, variables, constants, and delayed constants.
@@ -1715,8 +1715,9 @@ class PSRCollection(
             The collection of delayed constants to include in the PSRCollection. If None, the
             default collection will be used, which only include a delayed constant with initial
             guess of 0 and bounds of [None, None] (no bounds).
-        weights : Sequence[float] | None
-            The relative weights of each collection (default to uniform weights).
+        weights : Sequence[float] | None, default=(1.0, 1.0, 1.0, 0.5)
+            The relative weights of each collection (default to uniform weights but with lower
+            weight for delayed constants).
         """
         keys: list[PSRCollectionOptions] = [
             "operations",

@@ -9,7 +9,9 @@ from numpy.typing import NDArray
 from .base import Operation, Variable, Constant, DelayedConstant
 from .typing import Number, OperationOptions
 
-NDArrayOrNumber = NDArray | float
+NDArrayOrNumber: TypeAlias = NDArray | float
+
+dummy_func_unit = Constant(0, name="DUMMY", singleton=False)
 
 
 def add_(

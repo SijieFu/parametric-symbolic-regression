@@ -2,7 +2,7 @@
 score functions and metrics
 """
 
-from typing import Any, Literal, Protocol, Sequence, overload
+from typing import Any, Literal, Protocol, Sequence, TypeAlias, overload
 
 import numpy as np
 from numpy.typing import NDArray
@@ -13,9 +13,9 @@ from sklearn.metrics import (
     root_mean_squared_error,
 )
 
-Number = int | float | np.int_ | np.float64 | np.integer | np.floating
-ArrayLike = NDArray | Sequence[Number | Sequence[Number] | Sequence]
-ArrayOrNumber = ArrayLike | Number
+Number: TypeAlias = int | float | np.int_ | np.float64 | np.integer | np.floating
+ArrayLike: TypeAlias = NDArray | Sequence[Number | Sequence[Number] | Sequence]
+ArrayOrNumber: TypeAlias = ArrayLike | Number
 
 
 class ScoreFunction(Protocol):
@@ -45,6 +45,7 @@ class ScoreFunction(Protocol):
     float
         The computed score as a floating-point number.
     """
+
     def __call__(
         self,
         y_true: ArrayOrNumber,

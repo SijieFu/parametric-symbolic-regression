@@ -191,7 +191,7 @@ class Tree(Generic[T]):
             child.parent = target
             n += child.reindex(idx + n, from_root=False)
 
-        target._n_nodes = n
+        target._n_nodes_cached = n
         return n
 
     def detach(
@@ -270,8 +270,11 @@ class Tree(Generic[T]):
         validate : helps to validate the tree structure after updating the tree.
             Useful to ensure that updating the tree does not violate the tree structure.
         """
-        self.value = donor.value
-        self.children = donor.children
+        if donor is not self:
+            self.value = donor.value
+            self.children = donor.children
+            for child in self.children:
+                child.parent = self
 
         if not validate:
             return
@@ -281,7 +284,7 @@ class Tree(Generic[T]):
         except InvalidTreeError as e:
             raise InvalidTreeError(
                 f"Updating tree with value `{donor.value}` violates tree structure. {e}"
-            )
+            ) from e
         self.reindex()
 
     def add_child(
@@ -1187,7 +1190,10 @@ class Tree(Generic[T]):
         Self
             The child node at the specified index.
         """
-        return self.to_list()[index]
+        for i, node in enumerate(self):
+            if index == i:
+                return node
+        raise ValueError("Index out of bound")
 
     def __setitem__(self, index: int, value: Self) -> None:
         """
@@ -1205,7 +1211,7 @@ class Tree(Generic[T]):
         IndexError
             If the index is out of bounds for the list of children.
         """
-        self.to_list()[index].update(donor=value, validate=True)
+        self[index].update(donor=value, validate=True)
 
     def __len__(self) -> int:
         """
@@ -1218,7 +1224,9 @@ class Tree(Generic[T]):
         int
             The number of nodes in the subtree rooted at this node.
         """
-        return 1 + sum(len(child) for child in self.children)
+        n = 1 + sum(len(child) for child in self.children)
+        self._n_nodes_cached = n
+        return n
 
     def __repr__(self) -> str:
         """

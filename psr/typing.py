@@ -106,7 +106,7 @@ ExpressionHow_0: TypeAlias = Literal[
 ExpressionHow_1: TypeAlias = Literal[
     "reproduction", "mutation-subtree", "mutation-hoist", "mutation-point"
 ]
-ExpressionHow_2: TypeAlias = Literal["cross-over"]
+ExpressionHow_2: TypeAlias = Literal["crossover"]
 ExpressionHow: TypeAlias = (
     ExpressionHow_0
     | ExpressionHow_1
@@ -115,4 +115,3 @@ ExpressionHow: TypeAlias = (
     | str
     | None
 )
-

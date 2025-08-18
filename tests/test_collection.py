@@ -24,7 +24,15 @@ def test_collection():
 
     choice_2 = psr_collection.iselect(42)
     assert choice_1 == choice_2, "Selections with the same seed should be identical"
-    assert choice_1 is not choice_2, "Selections should return new instances"
+
+    if choice_1.is_immutable:
+        assert (
+            choice_1 is choice_2
+        ), "Immutable selections should return the same instance"
+    else:
+        assert (
+            choice_1 is not choice_2
+        ), "Mutable selections should return new instances (copies)"
 
     # repeat again to reduce random success probability
     choice_3 = psr_collection.iselect(42)

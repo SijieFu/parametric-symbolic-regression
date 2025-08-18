@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 from numpy.typing import NDArray
 
@@ -43,7 +45,9 @@ def test_expression_basics():
     assert np.isclose(answer, fit_result.x[0]), "Fitting result is incorrect"
 
     # check visualization - this should run successfully
-    ax = add1.visualize()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=DeprecationWarning)
+        add1.visualize()
 
     print("All tests passed!")
 

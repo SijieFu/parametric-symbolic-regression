@@ -28,6 +28,7 @@ from scipy.optimize import minimize, OptimizeResult
 from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
 from .base.base import InstanceRegistry, _Missing, _missing
 from .collection import PSRCollection
+from .func_unit import dummy_func_unit
 from .metrics import Scorer, get_scorer
 from .typing import (
     ArrayLike,
@@ -37,6 +38,7 @@ from .typing import (
     RngGeneratorSeed,
     ScipyMinimizeOptions,
 )
+from .utils import _validate_expression_how
 
 ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray)
 
@@ -77,6 +79,19 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The function unit that represents this node.
         """
         return self.value
+
+    @func_unit.setter
+    def func_unit(self, value: FuncUnit[ArrayLikeT]) -> None:
+        """
+        ## Property Setter
+        Setter for the node `value` attribute.
+
+        Parameters
+        ----------
+        value : FuncUnit[ArrayLikeT]
+            The function unit to set for this node.
+        """
+        self.value = value
 
     @property
     def _n_delayed_constants(self) -> int:
@@ -1019,6 +1034,9 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         return self.format()
 
 
+dummy_expression = Expression(dummy_func_unit)
+
+
 class _ExpressionTrackerLite(TypedDict, total=True):
     """
     Typed dict class to represent a lightweight version of the expression tracker where the
@@ -1059,7 +1077,7 @@ ExpressionLikeT = list[str | Number] | Expression[ArrayLikeT]
 
 
 @dataclass(frozen=True)
-class ExpressionTracker(InstanceRegistry[tuple[int, int]], Generic[ArrayLikeT]):
+class ExpressionTracker(InstanceRegistry[tuple[int, int] | None], Generic[ArrayLikeT]):
     """
     A class to track how an :class:`Expression` instance was built to its current state in the
     parametric symbolic regression process.
@@ -1099,8 +1117,8 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int]], Generic[ArrayLikeT]):
         1. no parent: custom `seed` from user (:class:`~psr.psr.ParametricSR`); *init* method
         from :class:`ExpressionBuilder`.
         2. one parent: mutation methods from :class:`ExpressionBuilder`.
-        3. two parents: cross-over methods from :class:`ExpressionBuilder`.
-        4. two parents+: cross-over first and then mutation.
+        3. two parents: crossover methods from :class:`ExpressionBuilder`.
+        4. two parents+: crossover first and then mutation.
 
     parent_1 : Self | ExpressionLikeT | None
         The first parent expression, if applicable. Also referred to as an acceptor. Check the
@@ -1109,7 +1127,7 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int]], Generic[ArrayLikeT]):
         The generation and index of the first parent expression, if applicable.
     parent_2 : Self | ExpressionLikeT | None
         The second parent expression, if applicable. Also referred to as a donor. This should
-        only be set for expressions created with cross-over. Check the details for the `how`
+        only be set for expressions created with crossover. Check the details for the `how`
         argument.
     parent_2_info : tuple[int | None, int | None] | None
         The generation and index of the second parent expression, if applicable.
@@ -1290,19 +1308,8 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int]], Generic[ArrayLikeT]):
         TypeError
             If the `how` parameter is not a valid expression builder type.
         """
-        if isinstance(how, str):
-            pass
-        elif (
-            isinstance(how, tuple)
-            and len(how) == 2
-            and all(isinstance(h, str) for h in how)
-        ):
-            pass
-        elif how is None:
-            pass
-        else:
+        if not _validate_expression_how(how):
             raise ValueError("Invalid value for how")
-
         object.__setattr__(self, "how", how)
 
     @property
@@ -1332,26 +1339,19 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int]], Generic[ArrayLikeT]):
         return (self.gen, self.idx)
 
     @property
-    def key(self) -> tuple[int, int]:
+    def key(self) -> tuple[int, int] | None:
         """
         The key to identify the ExpressionTracker instance in the class registry.
 
         Returns
         -------
-        tuple[int, int]
+        tuple[int, int] | None
             The generation and index of the instance. The tuple can be used to uniquely identify
-            the instance in the class registry.
-
-        Raises
-        ------
-        ValueError
-            If the instance does not have a valid key/identifier.
+            the instance in the class registry. If any part of the key is not set, None will be
+            returned.
         """
         if not isinstance(self.gen, int) or not isinstance(self.idx, int):
-            raise ValueError(
-                f"The {self.__class__.__name__} instance does not have a valid key "
-                "to identify itself."
-            )
+            return None
         return (self.gen, self.idx)
 
     def to_expression(
@@ -1513,13 +1513,13 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int]], Generic[ArrayLikeT]):
         return cls(**new_data, **kwargs)
 
 
-class ExpressionBuilderTracker:
+class ExpressionTrackerBuilder:
     """
     A decorator for automatically generating :class:`ExpressionTracker` instances in the genetic
     programming pipeline.
 
     When using the decorator, the function being decorated only needs to return the expression
-    generated in the process (e.g., cross-over, mutation). The function should take two positional
+    generated in the process (e.g., crossover, mutation). The function should take two positional
     arguments: the first parent and the second parent (optional), and accept the keyword arguments:
     `random_state`, `return_tracker`, and `tracker_props`.
 
@@ -1531,7 +1531,7 @@ class ExpressionBuilderTracker:
     .. code-block:: python
 
         # use the decorator directly; the func name will be used as the method name
-        @ExpressionBuilderTracker
+        @ExpressionTrackerBuilder
         def my_expression_builder(parent_1, parent_2=None, /, *args, **kwargs):
             # Build and return the expression
             return expression
@@ -1540,7 +1540,7 @@ class ExpressionBuilderTracker:
         print(tracker.how)  # "my_expression_builder"
 
         # customize the name for the builder method
-        @ExpressionBuilderTracker(how="custom_builder")
+        @ExpressionTrackerBuilder(how="custom_builder")
         def my_expression_builder(parent_1, parent_2=None, /, *args, **kwargs):
             # Build and return the expression
             return expression
@@ -1550,7 +1550,7 @@ class ExpressionBuilderTracker:
 
         # the decorator also works for class methods
         class MyClass:
-            @ExpressionBuilderTracker
+            @ExpressionTrackerBuilder
             def my_method(self, parent_1, parent_2=None, /, *args, **kwargs):
                 # Build and return the expression
                 return expression
@@ -1562,18 +1562,8 @@ class ExpressionBuilderTracker:
 
     def __init__(self, func=None, /, *, how: ExpressionHow = None):
         self.func = func
-        if isinstance(how, str):
-            pass
-        elif (
-            isinstance(how, tuple)
-            and len(how) == 2
-            and all(isinstance(h, str) for h in how)
-        ):
-            pass
-        elif how is None:
-            pass
-        else:
-            raise TypeError(f"Expected string for how, got {type(how).__name__}")
+        if not _validate_expression_how(how):
+            raise TypeError(f"Invalid how parameter: {how}")
         self.how = how
         if func:
             update_wrapper(self, func)
@@ -1618,8 +1608,8 @@ class ExpressionBuilderTracker:
 
     def process_func_return(
         self,
-        func,
-        func_return,
+        func: Callable,
+        func_return: Expression,
         parent_1,
         parent_2=None,
         /,
@@ -1627,6 +1617,7 @@ class ExpressionBuilderTracker:
         random_state: RngGeneratorSeed = None,
         return_tracker: bool = False,
         tracker_props: dict[str, Any] | None = None,
+        how: ExpressionHow = None,
         **kwargs: Any,
     ):
         """
@@ -1642,20 +1633,26 @@ class ExpressionBuilderTracker:
         - `return_tracker`: Whether to return an :class:`ExpressionTracker` instance (optional).
         - `tracker_props`: Additional properties to customize the :class:`ExpressionTracker`
           (optional).
+        - `how`: The method used to create the expression (optional). This will supersede the init
+        value from the decorator and the name of the decorated function, if provided.
         - `**kwargs`: Any additional keyword arguments.
 
         The decorated function should only return an :class:`Expression` instance.
         """
         expression = func_return
+        expression.refresh()
         if not return_tracker:
             return expression
+
+        if not _validate_expression_how(how):
+            raise TypeError(f"Invalid how parameter: {how}")
 
         tracker_props = tracker_props or {}
         tracker_props.setdefault("use_registry", True)
         tracker = ExpressionTracker(
             expression=expression,
             random_state=random_state if isinstance(random_state, int) else None,
-            how=self.how or func.__name__,
+            how=how or self.how or func.__name__,
             parent_1=parent_1,
             parent_2=parent_2,
             **tracker_props,
@@ -1684,6 +1681,14 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
     init_probs: tuple[float, float, float] | None, default=None
         The probabilities associated with each initialization method (`random`, `balanced`, `full`).
 
+    Methods
+    -------
+    init : method to initialize an :class:`Expression` instance with the specified parameters.
+    crossover : method to perform crossover between two :class:`Expression` instances.
+    reproduction : method to perform reproduction (copying) of an :class:`Expression` instance.
+    mutation_subtree : method to perform subtree mutation on an :class:`Expression` instance.
+    mutation_hoist : method to perform hoisting mutation on an :class:`Expression` instance.
+    mutation_point : method to perform point mutation on an :class:`Expression` instance.
     """
 
     psr_collection: PSRCollection[ArrayLikeT] = field(
@@ -1691,8 +1696,9 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
     )
     min_height: int = field(default=0)
     max_height: int = field(default=5)
-    init_probs: tuple[float, float, float] | None = None
+    init_probs: tuple[float, float, float] | None = field(default=None)
 
+    _max_height_allowed: int = field(default=10, init=True, repr=False)
     init_methods: tuple[
         ExpressionInitOptions, ExpressionInitOptions, ExpressionInitOptions
     ] = field(default=("random", "balanced", "full"), init=False, repr=False)
@@ -1705,9 +1711,12 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         Post initialization processing to set the initial probabilities of the initialization
         methods. The probabilities are normalized to sum to 1.
         """
+        if self.max_height > self._max_height_allowed:
+            raise ValueError(f"Max height cannot exceed {self._max_height_allowed}.")
+
         probs = self.init_probs
         if probs is None:
-            probs = [1] * 3
+            probs = (1, 1, 1)
         probs = np.array(probs, dtype=np.float64)
         if np.any(probs < 0) or np.allclose(probs, 0):
             raise ValueError(
@@ -1858,7 +1867,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
 
             arity = func_unit.arity
             if init_method == "balanced":
-                child_methods = ["full"] + ["random"] * (arity - 1)
+                child_methods = ["balanced"] + ["random"] * (arity - 1)
             else:  # random or full
                 child_methods = [init_method] * arity
             for method in child_methods:
@@ -1874,6 +1883,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
                 )
 
         if _is_root:
+            # refresh the expression from root for proper node indexing
             expression.refresh()
 
         if not return_tracker:
@@ -1890,6 +1900,149 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         return expression, tracker
 
     @overload
+    def crossover(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT],
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[True],
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+    @overload
+    def crossover(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT],
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[False] = False,
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+
+    @ExpressionTrackerBuilder(how="crossover")
+    def crossover(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT],
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: bool = False,
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> (
+        Expression[ArrayLikeT]
+        | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+    ):
+        """
+        Create a new :class:`Expression` by crossing over two parent expressions and return it. If
+        requested, an :class:`ExpressionTracker` instance will also be returned.
+
+        In `crossover`, a subtree in `parent_1` is replaced with a subtree from `parent_2`.
+
+        This method only returns the newly created :class:`Expression`. The decorator
+        :class:`ExpressionTrackerBuilder` will handle the tracking of the expression building
+        process and return an :class:`ExpressionTracker` instance if requested. The decorator also
+        handles the refreshing of the expression from the root for proper node indexing.
+
+        Parameters
+        ----------
+        parent_1 : Expression | ExpressionTracker[ArrayLikeT]
+            The primary parent expression. This will be used as the basis for the new expression. If
+            the parent is provided as a :class:`ExpressionTracker`, its underlying expression will
+            be used, as well as its tracking information when building the return tracker.
+
+            As known as an acceptor in a crossover operation. A subtree in `parent_1` will be
+            replaced with a subtree from `parent_2`.
+        parent_2 : Expression | ExpressionTracker[ArrayLikeT] | None
+            The secondary parent expression with a similar role as `parent_1`.
+
+            Also known as a donor in a crossover operation. A subtree in `parent_2` will be
+            used to replace a subtree in `parent_1`.
+        min_height : int | None, default=None
+            The minimum height of the new expression. If None, use the default minimum height from
+            instance initialization.
+        max_height : int | None, default=None
+            The maximum height of the new expression. If None, use the default maximum height from
+            instance initialization.
+        enforce_height : bool, default=True
+            Whether to enforce the height constraints during crossover. If True, the final
+            expression will be generated with the specified height constraints, unless `parent_1`
+            or `parent_2` violate these constraints themselves.
+        random_state : RngGeneratorSeed | None, default=None
+            The random state to use. *Only integers will be recorded in the returned tracker.*
+        return_tracker : bool, default=False
+            Whether to return an :class:`ExpressionTracker`, in addition to the :class:`Expression`.
+        how : ExpressionHow, default=None
+            The method used to create the expression (optional). This will supersede the init value
+            from the decorator and the name of the decorated function (`crossover`), if provided.
+        tracker_props : dict[str, Any] | None, default=None
+            Additional properties to use when creating the tracker. See :class:`ExpressionTracker`.
+
+        Returns
+        -------
+        Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+            The newly created expression (and its tracker, if requested).
+
+        See Also
+        --------
+        ExpressionTrackerBuilder : Decorator for automatically building expression trackers.
+        """
+        rng = np.random.default_rng(random_state)
+        if isinstance(parent_1, ExpressionTracker):
+            parent_1 = parent_1.to_expression()
+        expression = parent_1.copy()
+
+        if isinstance(parent_2, ExpressionTracker):
+            parent_2 = parent_2.to_expression()
+        n1, n2 = len(expression), len(parent_2)
+
+        idx_1 = rng.choice(n1)  # acceptor index
+        node_1 = expression[idx_1]
+        if not enforce_height:
+            idx_2 = rng.choice(n2)
+            node_1.update(parent_2[idx_2].copy())
+            return expression
+
+        # enforce height
+        node_1.update(dummy_expression.copy())
+        dummy_height = expression.height
+        if min_height is None:
+            min_height = self.min_height
+        if max_height is None:
+            max_height = self.max_height
+
+        # calculate height requirement for the donor subtree
+        min_h = max(0, min_height - dummy_height)
+        max_h = max(0, max_height - node_1.depth)
+        if min_h > max_h:
+            raise ValueError("Invalid height range.")
+
+        _ = parent_2.height  # cache height in all nodes
+        heights = np.array([node._height for node in parent_2])
+        idxs = np.where(np.bitwise_and(heights >= min_h, heights <= max_h))[0]
+        if len(idxs) == 0:
+            raise ValueError("Incompatible parents - height cannot be enforced.")
+        idx_2 = rng.choice(idxs)
+        node_1.update(parent_2[idx_2].copy())
+
+        return expression
+
+    @overload
     def reproduction(
         self,
         parent_1: Expression | ExpressionTracker[ArrayLikeT],
@@ -1901,6 +2054,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         enforce_height: bool = True,
         random_state: RngGeneratorSeed = None,
         return_tracker: Literal[True],
+        how: ExpressionHow = None,
         tracker_props: dict[str, Any] | None = None,
     ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
     @overload
@@ -1915,10 +2069,11 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         enforce_height: bool = True,
         random_state: RngGeneratorSeed = None,
         return_tracker: Literal[False] = False,
+        how: ExpressionHow = None,
         tracker_props: dict[str, Any] | None = None,
     ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
 
-    @ExpressionBuilderTracker
+    @ExpressionTrackerBuilder
     def reproduction(
         self,
         parent_1: Expression | ExpressionTracker[ArrayLikeT],
@@ -1930,6 +2085,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         enforce_height: bool = True,
         random_state: RngGeneratorSeed = None,
         return_tracker: bool = False,
+        how: ExpressionHow = None,
         tracker_props: dict[str, Any] | None = None,
     ) -> (
         Expression[ArrayLikeT]
@@ -1938,6 +2094,11 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         """
         Create a new :class:`Expression` by reproduction from a parent expression and return it. If
         requested, an :class:`ExpressionTracker` instance will also be returned.
+
+        This method only returns the newly created :class:`Expression`. The decorator
+        :class:`ExpressionTrackerBuilder` will handle the tracking of the expression building
+        process and return an :class:`ExpressionTracker` instance if requested. The decorator also
+        handles the refreshing of the expression from the root for proper node indexing.
 
         Parameters
         ----------
@@ -1956,6 +2117,12 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
             Whether to enforce the height constraints during reproduction. Not applicable here.
         random_state : RngGeneratorSeed | None, default=None
             The random state to use. Not applicable here.
+        return_tracker : bool, default=False
+            Whether to return an :class:`ExpressionTracker`, in addition to the :class:`Expression`.
+        how : ExpressionHow, default=None
+            The method used to create the expression (optional). This will supersede the init
+            value from the decorator and the name of the decorated function (`reproduction`), if
+            provided.
         tracker_props : dict[str, Any] | None, default=None
             Additional properties to use when creating the tracker. See :class:`ExpressionTracker`.
 
@@ -1963,11 +2130,429 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         -------
         Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
             The newly created expression (and its tracker, if requested).
-        """
-        if isinstance(parent_1, Expression):
-            expression = parent_1.copy()
-        else:
-            expression = parent_1.to_expression().copy()
 
-        expression.refresh()
+        See Also
+        --------
+        ExpressionTrackerBuilder : Decorator for automatically building expression trackers.
+        """
+        if not isinstance(parent_1, Expression):
+            parent_1 = parent_1.to_expression()
+        return parent_1.copy()
+
+    @overload
+    def mutation_subtree(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[True],
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+    @overload
+    def mutation_subtree(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[False] = False,
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+
+    @ExpressionTrackerBuilder(how="mutation-subtree")
+    def mutation_subtree(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        method: ExpressionInitOptions | str | None = None,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: bool = False,
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> (
+        Expression[ArrayLikeT]
+        | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+    ):
+        """
+        Create a new :class:`Expression` by performing subtree mutation on one parent expressions
+        and return it. If requested, an :class:`ExpressionTracker` instance will also be returned.
+
+        In `subtree mutation`, a subtree from `parent_1` is replaced with a new random subtree.
+
+        This method only returns the newly created :class:`Expression`. The decorator
+        :class:`ExpressionTrackerBuilder` will handle the tracking of the expression building
+        process and return an :class:`ExpressionTracker` instance if requested. The decorator also
+        handles the refreshing of the expression from the root for proper node indexing.
+
+        Parameters
+        ----------
+        parent_1 : Expression | ExpressionTracker[ArrayLikeT]
+            The primary parent expression. This will be used as the basis for the new expression. If
+            the parent is provided as a :class:`ExpressionTracker`, its underlying expression will
+            be used, as well as its tracking information when building the return tracker.
+
+            A subtree in `parent_1` will be first be selected, and a new randomly generated subtree
+            will be used to replace it.
+        parent_2 : Expression | ExpressionTracker[ArrayLikeT] | None
+            The secondary parent expression with a similar role as `parent_1`. Ignored in subtree
+            mutation. Not applicable here.
+        method : ExpressionInitOptions | str  | None, default=None
+            The initialization method to use. See :func:`ExpressionBuilder.init` for more details.
+        min_height : int | None, default=None
+            The minimum height of the new expression. If None, use the default minimum height from
+            instance initialization.
+        max_height : int | None, default=None
+            The maximum height of the new expression. If None, use the default maximum height from
+            instance initialization.
+        enforce_height : bool, default=True
+            Whether to enforce the height constraints during subtree mutation. If True, the final
+            expression will be generated with the specified height constraints, unless `parent_1`
+            or `parent_2` violate these constraints themselves.
+
+            In `hoist mutation`, the height constraints are **always** enforced, either with the
+            heights set at instantiation or the heights provided when calling the method.
+        random_state : RngGeneratorSeed | None, default=None
+            The random state to use. *Only integers will be recorded in the returned tracker.*
+        return_tracker : bool, default=False
+            Whether to return an :class:`ExpressionTracker`, in addition to the :class:`Expression`.
+        how : ExpressionHow, default=None
+            The method used to create the expression (optional). This will supersede the init
+            value from the decorator and the name of the decorated function (`mutation_subtree`), if
+            provided.
+        tracker_props : dict[str, Any] | None, default=None
+            Additional properties to use when creating the tracker. See :class:`ExpressionTracker`.
+
+        Returns
+        -------
+        Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+            The newly created expression (and its tracker, if requested).
+
+        See Also
+        --------
+        ExpressionTrackerBuilder : Decorator for automatically building expression trackers.
+        """
+        rng = np.random.default_rng(random_state)
+        if isinstance(parent_1, ExpressionTracker):
+            parent_1 = parent_1.to_expression()
+        expression = parent_1.copy()
+
+        n1 = len(expression)
+        idx_1 = rng.choice(n1)  # acceptor index
+        node_1 = expression[idx_1]
+        # enforce height - always for subtree mutation
+        node_1.update(dummy_expression.copy())
+        dummy_height = expression.height
+        if min_height is None:
+            min_height = self.min_height
+        if max_height is None:
+            max_height = self.max_height
+
+        if max_height < dummy_height:
+            raise ValueError("Incompatible parents - height cannot be enforced.")
+
+        # calculate height requirement for the donor subtree
+        min_h = max(0, min_height - dummy_height)
+        max_h = max(0, max_height - node_1.depth)
+        if min_h > max_h:
+            raise ValueError("Invalid height range.")
+
+        parent_2 = self.init(
+            method,
+            min_height=min_h,
+            max_height=max_h,
+            random_state=rng,
+            return_tracker=False,
+        )
+        node_1.update(parent_2)
+        return expression
+
+    @overload
+    def mutation_hoist(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[True],
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+    @overload
+    def mutation_hoist(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[False] = False,
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+
+    @ExpressionTrackerBuilder(how="mutation-hoist")
+    def mutation_hoist(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: bool = False,
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> (
+        Expression[ArrayLikeT]
+        | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+    ):
+        """
+        Create a new :class:`Expression` by performing hoist mutation on one parent expressions and
+        return it. If requested, an :class:`ExpressionTracker` instance will also be returned.
+
+        In `hoist mutation`, a subtree from `parent_1` is replaced with a subtree from the subtree
+        itself. In other words, the selected subtree becomes the donor parent in a :func:`crossover`
+        operation.
+
+        This method only returns the newly created :class:`Expression`. The decorator
+        :class:`ExpressionTrackerBuilder` will handle the tracking of the expression building
+        process and return an :class:`ExpressionTracker` instance if requested. The decorator also
+        handles the refreshing of the expression from the root for proper node indexing.
+
+        Parameters
+        ----------
+        parent_1 : Expression | ExpressionTracker[ArrayLikeT]
+            The primary parent expression. This will be used as the basis for the new expression. If
+            the parent is provided as a :class:`ExpressionTracker`, its underlying expression will
+            be used, as well as its tracking information when building the return tracker.
+
+            A subtree in `parent_1` will be first be selected, and a subtree from the subtree will
+            be used to replace it. In other words, the selected subtree becomes the donor parent in
+            a :func:`crossover` operation.
+        parent_2 : Expression | ExpressionTracker[ArrayLikeT] | None
+            The secondary parent expression with a similar role as `parent_1`. Ignored in hoist
+            mutation. Not applicable here.
+        min_height : int | None, default=None
+            The minimum height of the new expression. If None, use the default minimum height from
+            instance initialization.
+        max_height : int | None, default=None
+            The maximum height of the new expression. If None, use the default maximum height from
+            instance initialization.
+        enforce_height : bool, default=True
+            Whether to enforce the height constraints during hoist mutation. If True, the final
+            expression will be generated with the specified height constraints, unless `parent_1`
+            or `parent_2` violate these constraints themselves.
+        random_state : RngGeneratorSeed | None, default=None
+            The random state to use. *Only integers will be recorded in the returned tracker.*
+        return_tracker : bool, default=False
+            Whether to return an :class:`ExpressionTracker`, in addition to the :class:`Expression`.
+        how : ExpressionHow, default=None
+            The method used to create the expression (optional). This will supersede the init
+            value from the decorator and the name of the decorated function (`mutation_hoist`), if
+            provided.
+        tracker_props : dict[str, Any] | None, default=None
+            Additional properties to use when creating the tracker. See :class:`ExpressionTracker`.
+
+        Returns
+        -------
+        Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+            The newly created expression (and its tracker, if requested).
+
+        See Also
+        --------
+        ExpressionTrackerBuilder : Decorator for automatically building expression trackers.
+        """
+        rng = np.random.default_rng(random_state)
+        if isinstance(parent_1, ExpressionTracker):
+            parent_1 = parent_1.to_expression()
+        expression = parent_1.copy()
+
+        n1 = len(expression)
+        idx_1 = rng.choice(n1)  # acceptor index
+        node_1 = expression[idx_1]
+        if not enforce_height:
+            idx_2 = rng.choice(len(node_1))
+            node_1.update(node_1[idx_2])
+            return expression
+
+        # enforce height
+        parent_2 = node_1.copy(as_root=True)  # subtree becomes the donor
+        node_1.update(dummy_expression.copy())
+        dummy_height = expression.height
+        if min_height is None:
+            min_height = self.min_height
+        if max_height is None:
+            max_height = self.max_height
+
+        # calculate height requirement for the donor subtree
+        min_height = max(0, min_height - dummy_height)
+        max_height = max(0, max_height - node_1.depth)
+
+        _ = parent_2.height  # cache height in all nodes
+        heights = np.array([node._height for node in parent_2])
+        idxs = np.where(np.bitwise_and(heights >= min_height, heights <= max_height))[0]
+        if len(idxs) == 0:
+            raise ValueError("Incompatible parents - height cannot be enforced.")
+        idx_2 = rng.choice(idxs)
+        node_1.update(parent_2[idx_2])
+
+        return expression
+
+    @overload
+    def mutation_point(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[True],
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+    @overload
+    def mutation_point(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: Literal[False] = False,
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+
+    @ExpressionTrackerBuilder(how="mutation-point")
+    def mutation_point(
+        self,
+        parent_1: Expression | ExpressionTracker[ArrayLikeT],
+        parent_2: Expression | ExpressionTracker[ArrayLikeT] | None = None,
+        /,
+        *,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        random_state: RngGeneratorSeed = None,
+        return_tracker: bool = False,
+        how: ExpressionHow = None,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> (
+        Expression[ArrayLikeT]
+        | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+    ):
+        """
+        Create a new :class:`Expression` by performing point mutation on one parent expressions and
+        return it. If requested, an :class:`ExpressionTracker` instance will also be returned.
+
+        In `point mutation`, a function unit node from `parent_1` is replaced with a function unit
+        node of the same arity. The mutated expression will be the same as `parent_1` except for
+        one node. For example, `+`, `-`, `*`, `/` could be replaced with each other because they all
+        have an arity of 2.
+
+        This method only returns the newly created :class:`Expression`. The decorator
+        :class:`ExpressionTrackerBuilder` will handle the tracking of the expression building
+        process and return an :class:`ExpressionTracker` instance if requested. The decorator also
+        handles the refreshing of the expression from the root for proper node indexing.
+
+        Parameters
+        ----------
+        parent_1 : Expression | ExpressionTracker[ArrayLikeT]
+            The primary parent expression. This will be used as the basis for the new expression. If
+            the parent is provided as a :class:`ExpressionTracker`, its underlying expression will
+            be used, as well as its tracking information when building the return tracker.
+
+            A function unit node in `parent_1` will be first be selected and then replaced with a
+            new function unit node of the same arity. The mutated expression will be the same as
+            `parent_1` except for one node.
+        parent_2 : Expression | ExpressionTracker[ArrayLikeT] | None
+            The secondary parent expression with a similar role as `parent_1`. Ignored in point
+            mutation. Not applicable here.
+        min_height : int | None, default=None
+            The minimum height of the new expression. If None, use the default minimum height from
+            instance initialization. Not applicable here.
+        max_height : int | None, default=None
+            The maximum height of the new expression. If None, use the default maximum height from
+            instance initialization. Not applicable here.
+        enforce_height : bool, default=True
+            Whether to enforce the height constraints during point mutation. If True, the final
+            expression will be generated with the specified height constraints, unless `parent_1`
+            or `parent_2` violate these constraints themselves.
+
+            Not applicable here. The returned expression will have the same heights as `parent_1`.
+        random_state : RngGeneratorSeed | None, default=None
+            The random state to use. *Only integers will be recorded in the returned tracker.*
+        return_tracker : bool, default=False
+            Whether to return an :class:`ExpressionTracker`, in addition to the :class:`Expression`.
+        how : ExpressionHow, default=None
+            The method used to create the expression (optional). This will supersede the init
+            value from the decorator and the name of the decorated function (`mutation_point`), if
+            provided.
+        tracker_props : dict[str, Any] | None, default=None
+            Additional properties to use when creating the tracker. See :class:`ExpressionTracker`.
+
+        Returns
+        -------
+        Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+            The newly created expression (and its tracker, if requested).
+
+        See Also
+        --------
+        ExpressionTrackerBuilder : Decorator for automatically building expression trackers.
+        """
+        rng = np.random.default_rng(random_state)
+        if isinstance(parent_1, ExpressionTracker):
+            parent_1 = parent_1.to_expression()
+        expression = parent_1.copy()
+
+        n1 = len(expression)
+        node_1 = expression[rng.choice(n1)]
+        arity = node_1.func_unit.arity
+        if arity == 0:
+            new_func_unit = self.psr_collection.nselect(rng)
+        else:
+            collection = self.psr_collection.operations
+            idxs = [
+                i for i, value in enumerate(collection.values) if value.arity == arity
+            ]
+            weights = collection.weights[idxs]
+            total_weight = np.sum(weights)
+            if np.isclose(total_weight, 0):
+                raise ValueError(
+                    f"No function units with arity={arity} found in the collection."
+                )
+            weights /= total_weight
+            new_func_unit = collection.values[rng.choice(idxs, p=weights)]
+        node_1.func_unit = new_func_unit
         return expression
