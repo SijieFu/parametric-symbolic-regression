@@ -4,6 +4,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from psr import Expression
+from psr.expression import ExpressionBuilder, ExpressionTracker
+
 from tests.test_utils import Add, Sub, Mul, X1, X2, C1, One
 
 
@@ -78,6 +80,90 @@ def test_expression_import_export():
     ), "Imported expression should be equal but not the same object"
 
 
+def test_expression_genetic_operations():
+
+    min_height, max_height = 0, 4
+    builder = ExpressionBuilder(min_height=min_height, max_height=max_height)
+    builder.psr_collection.variables.express_add(5)
+
+    expression_1, tracker_1 = builder.init("full", random_state=42, return_tracker=True)
+    assert (
+        expression_1.height == max_height
+    ), f"Expected height {max_height}, got {expression_1.height}"
+    assert tracker_1.how == "init-full", "Expected init method 'init-full'"
+
+    expression_2, tracker_2 = builder.init(
+        "balanced", random_state=42, return_tracker=True
+    )
+    assert (
+        expression_2.height == max_height
+    ), f"Expected height {max_height}, got {expression_2.height}"
+    assert tracker_2.how == "init-balanced", "Expected init method 'init-balanced'"
+
+    expression_3, tracker_3 = builder.init("full", random_state=42, return_tracker=True)
+    assert (
+        expression_1 == expression_3
+    ), "Expected the same expression from init with same random state"
+
+    expression_4, tracker_4 = builder.crossover(
+        expression_1,
+        expression_2,
+        enforce_height=True,
+        random_state=42,
+        return_tracker=True,
+    )
+    assert (
+        min_height <= expression_4.height <= max_height
+    ), f"Expected height between {min_height} and {max_height}, got {expression_4.height}"
+    assert tracker_4.how == "crossover", "Expected crossover method"
+
+    expression_5, tracker_5 = builder.mutation_subtree(
+        expression_1,
+        random_state=42,
+        enforce_height=True,
+        return_tracker=True,
+        how="test",
+    )
+    assert (
+        min_height <= expression_5.height <= max_height
+    ), f"Expected height between {min_height} and {max_height}, got {expression_5.height}"
+    assert tracker_5.how == "test", "Expected mutation method 'test'"
+
+    expression_6, tracker_6 = builder.mutation_hoist(
+        expression_1, random_state=42, enforce_height=True, return_tracker=True
+    )
+    assert (
+        tracker_6.how == "mutation-hoist"
+    ), "Expected mutation method 'mutation-hoist'"
+
+    expression_7, tracker_7 = builder.mutation_point(
+        expression_1, random_state=42, enforce_height=True, return_tracker=True
+    )
+    assert (
+        min_height <= expression_7.height <= max_height
+    ), f"Expected height between {min_height} and {max_height}, got {expression_7.height}"
+    assert (
+        tracker_7.how == "mutation-point"
+    ), "Expected mutation method 'mutation-point'"
+
+    expression_8, tracker_8 = builder.crossover_mutation(
+        expression_1,
+        expression_2,
+        "point",
+        enforce_height=True,
+        random_state=42,
+        return_tracker=True,
+    )
+    assert (
+        min_height <= expression_8.height <= max_height
+    ), f"Expected height between {min_height} and {max_height}, got {expression_8.height}"
+    assert tracker_8.how == (
+        "crossover",
+        "mutation-point",
+    ), "Expected tracker method ('crossover', 'mutation-point')"
+
+
 if __name__ == "__main__":
     test_expression_basics()
     test_expression_import_export()
+    test_expression_genetic_operations()

@@ -11,6 +11,7 @@ from typing import (
     Generic,
     Iterable,
     Literal,
+    Mapping,
     Self,
     TypeVar,
     overload,
@@ -20,6 +21,7 @@ import weakref
 
 from matplotlib import pyplot as plt
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 import networkx as nx
 
 from .exception import InvalidTreeError
@@ -680,7 +682,7 @@ class Tree(Generic[T]):
         >>> C.is_tree
         True
         """
-        set_ = set()
+        set_: set[int] = set()
         for node in self:
             if (id_ := id(node)) in set_:
                 return False
@@ -719,7 +721,7 @@ class Tree(Generic[T]):
         if not self.is_tree:
             return False
 
-        _set = set()
+        _set: set[int] = set()
         for node in self:
             if node.idx in _set:
                 return False
@@ -847,7 +849,7 @@ class Tree(Generic[T]):
             still be invalid.
         """
         node = self
-        s = set()
+        s: set[int] = set()
         try:
             while True:
                 if (id_ := id(node)) in s:
@@ -881,7 +883,7 @@ class Tree(Generic[T]):
         widths : the widths of the subtree rooted at this node at each level.
         """
         node = self
-        s = set()
+        s: set[int] = set()
         n = 0
         try:
             while True:
@@ -1038,7 +1040,7 @@ class Tree(Generic[T]):
         if getattr(self, "_validate", True) and not self.is_tree:
             raise InvalidTreeError
 
-        width_dict = defaultdict(int)
+        width_dict: dict[int, int] = defaultdict(int)
 
         width_dict[0] = 1  # The root node is at depth 0
 
@@ -1334,13 +1336,14 @@ class Tree(Generic[T]):
                 "The subtree is not valid or not uniquely indexed. Cannot convert to graph."
             )
 
-        graph = nx.DiGraph()
+        graph: nx.DiGraph = nx.DiGraph()
         for node in self:
-            graph.add_node(
+            graph.add_node(  # type: ignore
                 node.idx, value=node_func(node.value) if node_func else node.value
             )
+        for node in self:
             if node.parent is not None:
-                graph.add_edge(node.parent.idx, node.idx)
+                graph.add_edge(node.parent.idx, node.idx)  # type: ignore
         return graph
 
     def visualize(
@@ -1387,15 +1390,21 @@ class Tree(Generic[T]):
         widths = self.widths
 
         max_width = max(max(widths.values(), default=4), 4)
-        ax = ax or plt.figure(figsize=(max_width * 1.6, depth * 1.2)).add_subplot(111)
-        ax.set_title(
+        if not ax:
+            fig: Figure = plt.figure(figsize=(max_width * 1.6, depth * 1.2))  # type: ignore
+            ax_: Axes = fig.add_subplot(111)  # type: ignore
+        else:
+            ax_ = ax
+        ax_.set_title(  # type: ignore
             "\n".join(textwrap.wrap(str(self), width=max_width * 10)),
             fontsize=12,
         )
-        pos = nx.drawing.nx_agraph.graphviz_layout(G, prog="dot")
+        pos: Mapping[int, Any] = nx.drawing.nx_agraph.graphviz_layout(G, prog="dot")  # type: ignore
 
         # format the node labels
-        labels = {node[0]: f"{node[1]['value']}" for node in G.nodes(data=True)}
+        labels: dict[int, str] = {
+            node[0]: f"{node[1]['value']}" for node in G.nodes(data=True)  # type: ignore
+        }
         if with_index:
             labels = {k: f"{k}\n{v}" for k, v in labels.items()}
 
@@ -1403,12 +1412,12 @@ class Tree(Generic[T]):
         nxdraw_kwargs.setdefault("node_color", "#C2C2C2")
         nxdraw_kwargs.setdefault("node_shape", "s")
         nxdraw_kwargs.setdefault("font_size", 12)
-        nx.draw(
+        nx.draw(  # type: ignore
             G,
             pos,
-            ax=ax,
+            ax=ax_,
             labels=labels if with_labels else None,
             arrows=arrows,
             **nxdraw_kwargs,
         )
-        return ax
+        return ax_

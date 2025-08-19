@@ -42,9 +42,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-all = ["pygraphviz >= 1.14"]
+all = ["scipy-stubs >= 1.16", "pygraphviz >= 1.14"]
 dev = [
+    "mypy >= 1.17",
     "pre-commit >= 4.2",
+    "pre-commit-hooks >= 6.0",
     "pytest >= 8.4",
     "sphinx >= 8.2",
     "sphinx-autodoc-typehints >= 3.2",

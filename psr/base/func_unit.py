@@ -21,6 +21,7 @@ import re
 from typing import (
     Any,
     Callable,
+    ClassVar,
     Generic,
     Hashable,
     Iterable,
@@ -42,7 +43,7 @@ from .base import InstanceRegistry
 from .formatter import Formatter
 from ..typing import ArrayLike, Number
 
-ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray)
+ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
 HashableT = TypeVar("HashableT", bound=Hashable)
 
 
@@ -86,7 +87,13 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
     function unit.
     """
 
-    def __init_subclass__(cls, immutable: bool = True, **kwargs) -> None:
+    _immutable: ClassVar[bool] = True
+    _mutation_error: ClassVar[Exception] = ValueError(
+        f"{__name__} is immutable and cannot be modified. "
+        "Use context manager `with <instance>.mutate()` to temporarily allow modifications."
+    )
+
+    def __init_subclass__(cls, immutable: bool = True, **kwargs: Any) -> None:
         """
         set up the subclass
 
@@ -188,7 +195,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         if self.is_immutable and hasattr(self, "_arity"):
             raise self._mutation_error
 
-        if not isinstance(new_arity, int) or new_arity < 0:
+        if new_arity < 0:
             raise ValueError(
                 f"Invalid {self.__class__.__name__} function unit arity: {new_arity}. "
                 "Arity must be a non-negative integer."
@@ -274,7 +281,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         --------
         mutate : context manager methods for mutating the function unit.
         """
-        return self._immutable
+        return getattr(self, "_immutable_t", self._immutable)
 
     @property
     def is_singleton(self) -> bool:
@@ -477,12 +484,12 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         """
         Context manager to allow temporary mutation of the instance.
         """
-        self._immutable = False
+        self._immutable_t = False
         try:
             yield self
         finally:
             # restore to class level default
-            del self._immutable
+            del self._immutable_t
 
     def copy(self, deep: bool = False) -> Self:
         """
@@ -557,7 +564,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         key: str | Number,
         /,
         *,
-        types: Iterable[type["FuncUnit"]] | None = None,
+        types: Iterable[type["FuncUnit[ArrayLikeT]"]] | None = None,
         custom_registry: dict[str | Number, "FuncUnit[ArrayLikeT]"] | None = None,
         init: bool = False,
     ) -> "FuncUnit[ArrayLikeT] | None":
@@ -570,7 +577,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
             The key or identifier to look up the function unit. This should typically be a string or
             a number (int or float). The Number type should specifically refer to `Constant`
             function units.
-        types : Iterable[type["FuncUnit"]] | None
+        types : Iterable[type["FuncUnit[ArrayLikeT]"]] | None
             The types of function units to look up, in order. By default, the order will be:
             `Operation`, `Variable`, `Constant`, `DelayedConstant`. First match is returned.
 
@@ -585,7 +592,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
 
         Returns
         -------
-        FuncUnit | None
+        FuncUnit[ArrayLikeT] | None
             The identified function unit, or None if not found and init failed/not applied.
         """
         if (
@@ -652,7 +659,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         """
         return self.name
 
-    def __eq__(self, other: object) -> bool:
+    def __eq__(self, other: Any) -> bool:
         """
         Check if two function units are equal. By default, they are considered equal if they
         - have the same class type
@@ -661,7 +668,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
 
         Parameters
         ----------
-        other : object
+        other : Any
             The other object to compare with.
 
         Returns
@@ -672,7 +679,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         """
         if not isinstance(other, FuncUnit):
             return False
-        if not type(self) is type(other):
+        if not isinstance(other, self.__class__):
             return False
         if self.name != other.name or self.arity != other.arity:
             return False
@@ -788,7 +795,7 @@ class IndexedFuncUnit(ABC):
     _prefix: str
     _prefix_dict: dict[str, Type["IndexedFuncUnit"]] = {}
 
-    def __init_subclass__(cls, prefix: str | None = None, **kwargs) -> None:
+    def __init_subclass__(cls, prefix: str | None = None, **kwargs: Any) -> None:
         if not isinstance(prefix, str) and prefix is not None:
             raise ValueError("Invalid prefix argument. Must be a string.")
 
@@ -1007,7 +1014,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         *,
         arity: int,
         operation: Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number],
-        formatter: Formatter | tuple[str, Iterable[bool], bool],
+        formatter: Formatter | tuple[str, Sequence[bool], bool],
         singleton: bool = True,
         overwrite: bool = False,
         no_warning: bool = False,
@@ -1033,10 +1040,10 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             return instance
 
         instance = super().__new__(cls)
-        if instance is None:
-            raise RuntimeError(
-                f"Failed to create a new instance of {cls.__name__} with name '{name}'."
-            )
+        # if instance is None:
+        #     raise RuntimeError(
+        #         f"Failed to create a new instance of {cls.__name__} with name '{name}'."
+        #     )
         cls.add_instance(name, instance, check_key_mismatch=False, overwrite=overwrite)
         return instance
 
@@ -1458,7 +1465,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         if self is other:
             return True
         if (
-            not isinstance(other, Operation)
+            not isinstance(other, self.__class__)
             or self.arity != other.arity
             or self.operation != other.operation
             or self.formatter != other.formatter
@@ -2356,7 +2363,7 @@ class DelayedConstant(
         initial_guess: Number = 0.0,
         bounds: tuple[Number | None, Number | None] = (None, None),
         weight: int | float = 1.0,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         if not np.isfinite(initial_guess):
             raise ValueError("Invalid initial guess: must be a finite number.")
@@ -2404,7 +2411,7 @@ class DelayedConstant(
         initial_guess: Number,
         bounds: tuple[Number | None, Number | None],
         weight: int | float = 1.0,
-    ) -> Type["DelayedConstant"]:
+    ) -> Type["DelayedConstant[ArrayLikeT]"]:
         """
         Dynamically create and return a new subclass of DelayedConstant.
 
@@ -2429,8 +2436,8 @@ class DelayedConstant(
 
         Returns
         -------
-        Type[DelayedConstant]
-            The newly created subclass of DelayedConstant.
+        Type[DelayedConstant[ArrayLikeT]]
+            The newly created subclass of :class:`DelayedConstant`.
 
         Raises
         ------
@@ -2443,7 +2450,7 @@ class DelayedConstant(
             )
 
         # Dynamically create the subclass
-        new_class = type(
+        new_class: type["DelayedConstant[ArrayLikeT]"] = type(
             name,
             (cls,),
             {},

@@ -30,7 +30,7 @@ class _ArrayLike(Protocol):
     # def shape(self) -> Sequence[int]: ...
 
 
-ArrayLike: TypeAlias = _ArrayLike | NDArray
+ArrayLike: TypeAlias = _ArrayLike | NDArray[Any]
 RngGeneratorSeed: TypeAlias = (
     int
     | Sequence[int]
@@ -61,12 +61,12 @@ OperationOptions: TypeAlias = Literal[
 
 class _ScipyConstraintA(TypedDict, total=True):
     type: str
-    fun: Callable
+    fun: Callable[..., Any]
 
 
 class _ScipyConstraintB(TypedDict, total=False):
-    jac: Callable
-    args: Sequence
+    jac: Callable[..., Any]
+    args: Sequence[Any]
 
 
 class _ScipyConstraintCombined(_ScipyConstraintA, _ScipyConstraintB):
@@ -85,13 +85,13 @@ class _ScipyMinimizeOptions(TypedDict, total=False):
 
 class ScipyMinimizeOptions(TypedDict, total=False):
     method: str | None
-    jac: Literal["2-point", "3-point", "cs"] | bool | Callable | None
-    hess: Literal["2-point", "3-point", "cs"] | bool | Callable | None
-    hessp: Callable | None
+    jac: Literal["2-point", "3-point", "cs"] | bool | Callable[..., Any] | None
+    hess: Literal["2-point", "3-point", "cs"] | bool | Callable[..., Any] | None
+    hessp: Callable[..., Any] | None
     constraints: _ScipyConstraint | list[_ScipyConstraint] | None
     tol: float | None
     options: _ScipyMinimizeOptions | None
-    callback: Callable | None
+    callback: Callable[..., Any] | None
 
 
 PSRCollectionOptions: TypeAlias = Literal[
@@ -113,5 +113,6 @@ ExpressionHow: TypeAlias = (
     | ExpressionHow_2
     | tuple[ExpressionHow_2, ExpressionHow_1]
     | str
+    | tuple[str, str]
     | None
 )

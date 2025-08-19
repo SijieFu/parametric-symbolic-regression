@@ -38,12 +38,8 @@ class Formatter:
     protection_rules: Sequence[bool] = field(default_factory=tuple)
     needs_protection: bool = True
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         args: list[str] = re.findall(r"\{(\d+|)\}", self.template)
-        if not all(isinstance(arg, str) for arg in args):
-            raise ValueError(
-                "Invalid template string. " "All format placeholders must be strings."
-            )
         if not all(arg == "" or arg.isdigit() for arg in args):
             raise ValueError(
                 "Invalid template string. "
@@ -96,7 +92,16 @@ class Formatter:
         ---------
         *args : Self | str
             The arguments to be formatted into the formatter/template. These should be instances
-            of the Formatter class or strings, and the number of
+            of the Formatter class or strings, and the number of arguments must match the number
+            of format placeholders in the template.
+        protect : bool, default=False
+            Whether protection is requested for the returned string. A protected string can be
+            plugged into an expression as a safely encapsulated sub-expression.
+
+        Returns
+        -------
+        str
+            The (protected) formatted string.
         """
         template = self.template
         if protect and self.needs_protection:
@@ -106,5 +111,8 @@ class Formatter:
             return template
 
         return template.format(
-            *(arg.format() for arg, prule in zip(args, self.protection_rules))
+            *(
+                arg.format(protect=prule)
+                for arg, prule in zip(args, self.protection_rules)
+            )
         )

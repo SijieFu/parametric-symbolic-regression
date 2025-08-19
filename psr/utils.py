@@ -2,12 +2,12 @@
 utilities
 """
 
-from typing import Any
+from typing import Any, Literal, Union, get_args, get_origin, overload
 
 from .typing import ExpressionHow
 
 
-class _noquote_str(str):
+class noquote_str(str):
     """
     A string with a `__repr__` method that returns the string without quotes.
     """
@@ -16,7 +16,13 @@ class _noquote_str(str):
         return self.__str__()
 
 
-def _validate_expression_how(how: ExpressionHow | Any, /) -> bool:
+@overload
+def validate_expression_how(how: ExpressionHow, /) -> Literal[True]: ...
+@overload
+def validate_expression_how(how: Any, /) -> bool: ...
+
+
+def validate_expression_how(how: Any, /) -> bool:
     """
     Validate the `how` parameter for :class:`~psr.expression.ExpressionTracker`.
 
@@ -30,15 +36,16 @@ def _validate_expression_how(how: ExpressionHow | Any, /) -> bool:
     bool
         True if the `how` parameter is valid, False otherwise.
     """
-
-    if isinstance(how, str):
+    if isinstance(how, str) or how is None:
         return True
+
+    if how is None:
+        return True
+
     if (
         isinstance(how, tuple)
         and len(how) == 2
-        and all(isinstance(h, str) for h in how)
+        and all(isinstance(x, str) for x in how)
     ):
-        return True
-    if how is None:
         return True
     return False

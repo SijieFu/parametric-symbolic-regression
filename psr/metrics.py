@@ -14,7 +14,8 @@ from sklearn.metrics import (
 )
 
 Number: TypeAlias = int | float | np.int_ | np.float64 | np.integer | np.floating
-ArrayLike: TypeAlias = NDArray | Sequence[Number | Sequence[Number] | Sequence]
+NestedSequence: TypeAlias = Sequence[Number | Sequence["NestedSequence"]]
+ArrayLike: TypeAlias = NDArray[Any] | NestedSequence
 ArrayOrNumber: TypeAlias = ArrayLike | Number
 
 
@@ -127,7 +128,7 @@ class Scorer:
         """
         try:
             score = self.score_func(y_true, y_pred, sample_weight=sample_weight)
-        except Exception as e:
+        except:
             score = float("nan")
 
         score = float(np.clip(score, self.low, self.high))

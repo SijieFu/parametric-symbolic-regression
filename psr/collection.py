@@ -16,7 +16,6 @@ from typing import (
     NoReturn,
     Self,
     Sequence,
-    TypeAlias,
     TypeVar,
     cast,
     overload,
@@ -41,14 +40,14 @@ from .typing import (
     PSRCollectionOptions,
     RngGeneratorSeed,
 )
-from .utils import _noquote_str
+from .utils import noquote_str
 
 KeyT = TypeVar("KeyT", bound=Hashable)
 ValueT = TypeVar("ValueT")
 FuncUnitT = TypeVar("FuncUnitT", bound=FuncUnit)
 T = TypeVar("T")
 
-ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray)
+ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
 FuncUnitTypes = (
     Operation[ArrayLikeT]
     | Variable[ArrayLikeT]
@@ -1192,7 +1191,7 @@ class Collection(Generic[KeyT, ValueT]):
         keys, values, weights = self._keys, self._values, self._weights
         weights = weights.round(2).tolist()
         if len(keys) > 4:
-            elli = _noquote_str("...")
+            elli = noquote_str("...")
             keys = keys[:4] + [elli]
             values = values[:4] + [elli]
             weights = weights[:4] + [elli]

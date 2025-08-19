@@ -9,14 +9,14 @@ from numpy.typing import NDArray
 from .base import Operation, Variable, Constant, DelayedConstant
 from .typing import Number, OperationOptions
 
-NDArrayOrNumber: TypeAlias = NDArray | float
+NDArrayOrNumber: TypeAlias = NDArray[Any] | float
 
-dummy_func_unit = Constant(0, name="DUMMY", singleton=False)
+dummy_func_unit: Constant = Constant(0, name="DUMMY", singleton=False)
 
 
 def add_(
-    a: NDArray | float, b: NDArray | float, *args: NDArray | float
-) -> NDArray | float:
+    a: NDArray[Any] | float, b: NDArray[Any] | float, *args: NDArray[Any] | float
+) -> NDArray[Any] | float:
     """
     Adds two arrays or numbers element-wise.
 
@@ -34,8 +34,8 @@ def add_(
 
 
 def sub_(
-    a: NDArray | float, b: NDArray | float, *args: NDArray | float
-) -> NDArray | float:
+    a: NDArray[Any] | float, b: NDArray[Any] | float, *args: NDArray[Any] | float
+) -> NDArray[Any] | float:
     """
     Subtracts the second argument from the first element-wise.
 
@@ -53,8 +53,8 @@ def sub_(
 
 
 def mul_(
-    a: NDArray | float, b: NDArray | float, *args: NDArray | float
-) -> NDArray | float:
+    a: NDArray[Any] | float, b: NDArray[Any] | float, *args: NDArray[Any] | float
+) -> NDArray[Any] | float:
     """
     Multiplies two arrays or numbers element-wise.
 
@@ -72,8 +72,8 @@ def mul_(
 
 
 def div_(
-    a: NDArray | float, b: NDArray | float, *args: NDArray | float
-) -> NDArray | float:
+    a: NDArray[Any] | float, b: NDArray[Any] | float, *args: NDArray[Any] | float
+) -> NDArray[Any] | float:
     """
     Divides the first argument by the second element-wise.
 
@@ -93,7 +93,9 @@ def div_(
         return float("nan")
 
 
-def square_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def square_(
+    a: NDArray[Any] | float, *args: NDArray[Any] | float
+) -> NDArray[Any] | float:
     """
     Computes the square of the input element-wise.
 
@@ -111,8 +113,8 @@ def square_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
 
 
 def pow_(
-    a: NDArray | float, b: NDArray | float, *args: NDArray | float
-) -> NDArray | float:
+    a: NDArray[Any] | float, b: NDArray[Any] | float, *args: NDArray[Any] | float
+) -> NDArray[Any] | float:
     """
     Raises the first argument to the power of the second element-wise.
 
@@ -130,7 +132,7 @@ def pow_(
     return a**b
 
 
-def neg_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def neg_(a: NDArray[Any] | float, *args: NDArray[Any] | float) -> NDArray[Any] | float:
     """
     Negates the input element-wise.
 
@@ -147,7 +149,7 @@ def neg_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     return -a
 
 
-def abs_(a: NDArray | float, *args: NDArray | float) -> NDArray:
+def abs_(a: NDArray[Any] | float, *args: NDArray[Any] | float) -> NDArray[Any]:
     """
     Computes the absolute value of the input element-wise.
 
@@ -165,7 +167,7 @@ def abs_(a: NDArray | float, *args: NDArray | float) -> NDArray:
     return np.abs(a)
 
 
-def inv_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def inv_(a: NDArray[Any] | float, *args: NDArray[Any] | float) -> NDArray[Any] | float:
     """
     Computes the inverse of the input element-wise.
 
@@ -186,7 +188,7 @@ def inv_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
         return float("nan")
 
 
-def log_(a: NDArray | float, *args: NDArray | float) -> NDArray:
+def log_(a: NDArray[Any] | float, *args: NDArray[Any] | float) -> NDArray[Any]:
     """
     Computes the natural logarithm of the input element-wise.
 
@@ -204,7 +206,7 @@ def log_(a: NDArray | float, *args: NDArray | float) -> NDArray:
     return np.log(a)
 
 
-def exp_(a: NDArray | float, *args: NDArray | float) -> NDArray:
+def exp_(a: NDArray[Any] | float, *args: NDArray[Any] | float) -> NDArray[Any]:
     """
     Computes the exponential of the input element-wise.
 
@@ -222,7 +224,7 @@ def exp_(a: NDArray | float, *args: NDArray | float) -> NDArray:
     return np.exp(a)
 
 
-def sqrt_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
+def sqrt_(a: NDArray[Any] | float, *args: NDArray[Any] | float) -> NDArray[Any] | float:
     """
     Computes the square root of the input element-wise.
 
@@ -240,7 +242,7 @@ def sqrt_(a: NDArray | float, *args: NDArray | float) -> NDArray | float:
     return a**0.5
 
 
-def sin_(a: NDArray | float, *args: NDArray | float) -> NDArray:
+def sin_(a: NDArray[Any] | float, *args: NDArray[Any] | float) -> NDArray[Any]:
     """
     Computes the sine of the input element-wise.
 
@@ -258,7 +260,7 @@ def sin_(a: NDArray | float, *args: NDArray | float) -> NDArray:
     return np.sin(a)
 
 
-def cos_(a: NDArray | float, *args: NDArray | float) -> NDArray:
+def cos_(a: NDArray[Any] | float, *args: NDArray[Any] | float) -> NDArray[Any]:
     """
     Computes the cosine of the input element-wise.
 
@@ -375,7 +377,7 @@ cos = Operation(
     weight=0.25,
 )
 
-builtin_operations: dict[OperationOptions, Operation] = {
+builtin_operations: dict[OperationOptions, Operation[NDArray[Any]]] = {
     "add": add,
     "sub": sub,
     "mul": mul,
@@ -397,18 +399,18 @@ builtin_operations: dict[OperationOptions, Operation] = {
 def get_operations(
     names: OperationOptions,
     weights: Sequence[int | float | None] | None = None,
-) -> Operation[NDArray]: ...
+) -> Operation[NDArray[Any]]: ...
 @overload
 def get_operations(
     names: Sequence[OperationOptions] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> list[Operation[NDArray]]: ...
+) -> list[Operation[NDArray[Any]]]: ...
 
 
 def get_operations(
     names: OperationOptions | Sequence[OperationOptions] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> Operation[NDArray] | list[Operation[NDArray]]:
+) -> Operation[NDArray[Any]] | list[Operation[NDArray[Any]]]:
     """
     Get a list of built-in operations by their names and modify their weights.
 
@@ -461,21 +463,21 @@ def get_variables(
     no_span: Literal[True],
     names: str | Sequence[str | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> Variable: ...
+) -> Variable[Any]: ...
 @overload
 def get_variables(
     indices: int,
     no_span: Literal[False] = False,
     names: str | Sequence[str | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> list[Variable[NDArray]]: ...
+) -> list[Variable[NDArray[Any]]]: ...
 @overload
 def get_variables(
     indices: Sequence[int],
     no_span: bool = False,
     names: str | Sequence[str | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> list[Variable[NDArray]]: ...
+) -> list[Variable[NDArray[Any]]]: ...
 
 
 def get_variables(
@@ -483,7 +485,7 @@ def get_variables(
     no_span: bool = False,
     names: str | Sequence[str | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> Variable[NDArray] | list[Variable[NDArray]]:
+) -> Variable[NDArray[Any]] | list[Variable[NDArray[Any]]]:
     """
     Get a list of variables by their indices and modify their names/weights.
 
@@ -534,7 +536,9 @@ def get_variables(
     if n == 0:
         raise ValueError("At least one variable index must be specified.")
 
-    vars = [Variable(idx, no_warning=True) for idx in indices]
+    vars: list[Variable[NDArray[Any]]] = [
+        Variable(idx, no_warning=True) for idx in indices
+    ]
 
     if names is None:
         names = []
@@ -564,14 +568,14 @@ def get_constants(
     names: Sequence[str | None] | None = None,
     protections: Sequence[bool | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> Constant[NDArray]: ...
+) -> Constant[NDArray[Any]]: ...
 @overload
 def get_constants(
     values: Sequence[Number],
     names: Sequence[str | None] | None = None,
     protections: Sequence[bool | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> list[Constant[NDArray]]: ...
+) -> list[Constant[NDArray[Any]]]: ...
 
 
 def get_constants(
@@ -579,7 +583,7 @@ def get_constants(
     names: Sequence[str | None] | None = None,
     protections: Sequence[bool | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
-) -> Constant[NDArray] | list[Constant[NDArray]]:
+) -> Constant[NDArray[Any]] | list[Constant[NDArray[Any]]]:
     """
     Get a list of constants by their values.
 
@@ -617,7 +621,9 @@ def get_constants(
         values = [values]
         return_single = True
 
-    cs = [Constant(val, no_warning=True) for val in values]
+    cs: list[Constant[NDArray[Any]]] = [
+        Constant(val, no_warning=True) for val in values
+    ]
     n = len(cs)
     if n == 0:
         raise ValueError("At least one value must be specified.")
@@ -638,7 +644,7 @@ def get_constants(
 
 # method 1: explicit subclass creation with subclassing parameters
 class DelayedConstantPos(
-    DelayedConstant[NDArray],
+    DelayedConstant[NDArray[Any]],
     prefix="C_p",
     initial_guess=1.0,
     bounds=(0, None),
@@ -648,10 +654,10 @@ class DelayedConstantPos(
 
 
 # method 2: built-in subclass creation with the class method
-DelayedConstantNeg = DelayedConstant[NDArray].create_subclass(
+DelayedConstantNeg = DelayedConstant[NDArray[Any]].create_subclass(
     "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0), weight=1.0
 )
-DelayedConstantReal = DelayedConstant[NDArray]  # alias for real-valued constants
+DelayedConstantReal = DelayedConstant[NDArray[Any]]  # alias for real-valued constants
 
 DelayedConstantOptions: TypeAlias = Literal["C", "C_p", "C_n"] | str
 SequenceOfDelayedConstantOptions: TypeAlias = (
@@ -666,18 +672,18 @@ SequenceOfDelayedConstantOptions: TypeAlias = (
 def get_delayed_constants(
     prefixes: DelayedConstantOptions,
     weights: Sequence[int | float | None] | None = None,
-) -> DelayedConstant[NDArray]: ...
+) -> DelayedConstant[NDArray[Any]]: ...
 @overload
 def get_delayed_constants(
     prefixes: SequenceOfDelayedConstantOptions,
     weights: Sequence[int | float | None] | None = None,
-) -> list[DelayedConstant[NDArray]]: ...
+) -> list[DelayedConstant[NDArray[Any]]]: ...
 
 
 def get_delayed_constants(
     prefixes: DelayedConstantOptions | SequenceOfDelayedConstantOptions,
     weights: Sequence[int | float | None] | None = None,
-) -> DelayedConstant[NDArray] | list[DelayedConstant[NDArray]]:
+) -> DelayedConstant[NDArray[Any]] | list[DelayedConstant[NDArray[Any]]]:
     """
     Get a list of delayed constants by their prefixes and modify their weights. You must create
     subclasses of `DelayedConstant` first if you have custom implementations other than the built-in
@@ -719,7 +725,7 @@ def get_delayed_constants(
     elif len(prefixes) == 0:
         raise ValueError("At least one prefix must be specified.")
 
-    dcs: list[DelayedConstant] = []
+    dcs: list[DelayedConstant[NDArray[Any]]] = []
     for prefix in prefixes:
         cls = DelayedConstant.get(prefix=prefix)
         if cls is None:
@@ -728,7 +734,8 @@ def get_delayed_constants(
             raise TypeError(
                 f"Class '{cls.__name__}' is not a subclass of DelayedConstant."
             )
-        dcs.append(cls())
+        dc_: DelayedConstant[NDArray[Any]] = cls()  # type: ignore
+        dcs.append(dc_)
 
     if weights is None:
         return dcs[0] if return_single else dcs

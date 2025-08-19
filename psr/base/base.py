@@ -5,6 +5,7 @@ from typing import (
     Generic,
     Hashable,
     Literal,
+    Optional,
     Self,
     TypeVar,
     final,
@@ -13,7 +14,9 @@ from typing import (
 
 
 class _Missing:
-    """Marker class for missing values."""
+    """
+    Marker class for missing values.
+    """
 
     @final
     def __bool__(self):
@@ -59,7 +62,7 @@ class InstanceRegistry(Generic[HashableT], ABC):
         """
         subclassing hook to create a new instance registry (`dict`) for each subclass.
         """
-        cls._instances: dict[HashableT, Self] = {}
+        cls._instances = {}
         super().__init_subclass__(**kwargs)
 
     @property
@@ -108,10 +111,14 @@ class InstanceRegistry(Generic[HashableT], ABC):
     def get_instance(cls, key: HashableT, default: Self, /) -> Self: ...
     @classmethod
     @overload
-    def get_instance(cls, key: HashableT, default: T = None, /) -> Self | T: ...
+    def get_instance(
+        cls, key: HashableT, default: Optional[T] = None, /
+    ) -> Self | T | None: ...
 
     @classmethod
-    def get_instance(cls, key: HashableT, default: T = None, /) -> Self | T:
+    def get_instance(
+        cls, key: HashableT, default: Optional[T] = None, /
+    ) -> Self | T | None:
         """
         Get an instance with a key.
 
@@ -119,12 +126,12 @@ class InstanceRegistry(Generic[HashableT], ABC):
         ----------
         key : HashableT
             The key to represent the instance within the registry.
-        default : None | Self, optional
+        default : Self | Any, optional
             The default value to return if the key does not exist.
 
         Returns
         -------
-        Self | T
+        Self | T | None
             The instance if the key exists, otherwise the default value.
         """
         return cls._instances.get(key, default)
@@ -312,8 +319,8 @@ class InstanceRegistry(Generic[HashableT], ABC):
         ValueError
             If the instances have conflicting keys.
         """
-        set_ = set()
-        for k, v in cls._instances.items():
+        set_: set[HashableT] = set()
+        for k in cls._instances.keys():
             if k in set_:
                 raise ValueError(
                     f"Duplicate key {k!r} found in {cls.__name__} instances. "
