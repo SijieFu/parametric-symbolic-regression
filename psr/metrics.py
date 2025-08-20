@@ -2,7 +2,7 @@
 score functions and metrics
 """
 
-from typing import Any, Literal, Protocol, Sequence, TypeAlias, overload
+from typing import Any, Protocol, Sequence, TypeAlias, overload
 
 import numpy as np
 from numpy.typing import NDArray
@@ -12,6 +12,8 @@ from sklearn.metrics import (
     r2_score,
     root_mean_squared_error,
 )
+
+from .typing import ScoringOptions
 
 Number: TypeAlias = int | float | np.int_ | np.float64 | np.integer | np.floating
 NestedSequence: TypeAlias = Sequence[Number | Sequence["NestedSequence"]]
@@ -148,7 +150,7 @@ root_mean_squared_error_scorer = Scorer(
 r2_scorer = Scorer(r2_score, low=-1.0, high=1.0, nan=-1.0, greater_is_better=True)  # type: ignore
 
 # all keys should be in lowercase
-scorers = {
+scorers: dict[ScoringOptions | str, Scorer] = {
     "mae": mean_absolute_error_scorer,
     "mse": mean_squared_error_scorer,
     "rmse": root_mean_squared_error_scorer,
@@ -157,16 +159,12 @@ scorers = {
 
 
 @overload
-def get_scorer(
-    name: Literal["mae", "mse", "rmse", "r2"], default: Scorer | None = None, /
-) -> Scorer: ...
+def get_scorer(name: ScoringOptions, default: Scorer, /) -> Scorer: ...
 @overload
-def get_scorer(name: str, default: Scorer | None = None, /) -> Scorer | None: ...
+def get_scorer(name: str, default: Any = None, /) -> Any: ...
 
 
-def get_scorer(
-    scoring: Literal["mae", "mse", "rmse", "r2"] | str, default: Scorer | None = None, /
-) -> Scorer | None:
+def get_scorer(scoring: ScoringOptions | str, default: Any = None, /) -> Any:
     """
     Get the scorer by name. If not found, return the default scorer.
 
@@ -179,7 +177,37 @@ def get_scorer(
 
     Returns
     -------
-    Scorer | None
+    Any
         The requested scorer, or the default scorer if not found.
     """
     return scorers.get(scoring.lower(), default)
+
+
+def set_scorer(
+    scoring: ScoringOptions | str, scorer: Scorer, /, overwrite: bool = False
+) -> None:
+    """
+    Set a scorer by name. If the name already exists, it will be overwritten if `overwrite` is True.
+
+    Parameters
+    ----------
+    scoring : Literal["mae", "mse", "rmse", "r2"] | str
+        The name of the scorer to set. The name is case-insensitive and will be converted to
+        lowercase.
+    scorer : Scorer
+        The scorer to set.
+    overwrite : bool, default=False
+        Whether to overwrite an existing scorer with the same name.
+
+    Raises
+    ------
+    ValueError
+        If the scorer already exists and `overwrite` is False.
+    """
+    scoring = scoring.lower()
+    if not overwrite and scoring in scorers:
+        raise ValueError(
+            f"Scorer {scoring!r} already exists. " "Use 'overwrite=True' to replace it."
+        )
+
+    scorers[scoring] = scorer

@@ -12,6 +12,7 @@ from typing import (
     Generic,
     Iterable,
     Literal,
+    NotRequired,
     Self,
     Sequence,
     TypeAlias,
@@ -30,6 +31,7 @@ from scipy.optimize import minimize, OptimizeResult
 from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
 from .base.base import InstanceRegistry
 from .collection import PSRCollection
+from .config import Config
 from .func_unit import dummy_func_unit
 from .metrics import Scorer, get_scorer
 from .typing import (
@@ -40,7 +42,7 @@ from .typing import (
     RngGeneratorSeed,
     ScipyMinimizeOptions,
 )
-from .utils import validate_expression_how
+from .utils import get_normalized_weights, validate_expression_how
 
 
 class _Missing:
@@ -790,6 +792,20 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             raise ValueError("Model is not fitted yet.")
         return self.forward(X=X, C=None, **kwargs)
 
+    def unfit(self) -> None:
+        """
+        Unfits the model by resetting all delayed constants to their initial guesses.
+
+        This method sets the `fitted_value` of each delayed constant to its `initial_guess`, which
+        effectively "unfits" the model, allowing it to be refitted with new data.
+
+        See Also
+        --------
+        fit : the method to fit the expression (the delayed constants) to the data.
+        """
+        for dc in self.delayed_constants:
+            dc.fitted_value = None
+
     def trim(self) -> Self:
         """
         Method to trim and simplify the expression tree.
@@ -1049,44 +1065,52 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 dummy_expression = Expression(dummy_func_unit)
 
 
-class _ExpressionTrackerLite(TypedDict, total=True):
+class _ExpressionTrackerBase(TypedDict, total=True):
+
+    gen: int | None
+    idx: int | None
+    random_state: int | None
+    how: ExpressionHow
+
+    parent_1_info: tuple[int | None, int | None] | None
+    parent_2_info: tuple[int | None, int | None] | None
+
+    use_registry: bool
+
+
+class _ExpressionTrackerLite(_ExpressionTrackerBase, total=True):
     """
     Typed dict class to represent a lightweight version of the expression tracker where the
     expressions are represented with a DFS-ordered list of function unit identifiers.
     """
 
     expression: list[str | Number]
-    gen: int | None
-    idx: int | None
-    random_state: int | None
-    how: ExpressionHow
-
     parent_1: list[str | Number] | None
-    parent_1_info: tuple[int | None, int | None] | None
     parent_2: list[str | Number] | None
-    parent_2_info: tuple[int | None, int | None] | None
+
+
+class _ExpressionTrackerMixed(_ExpressionTrackerBase, Generic[ArrayLikeT], total=True):
+    """
+    Typed dict class to represent a mixed version of the expression tracker with both lightweight
+    and heavyweight expression information.
+    """
+
+    expression: list[str | Number] | Expression[ArrayLikeT]
+    parent_1: list[str | Number] | Expression[ArrayLikeT] | None
+    parent_2: list[str | Number] | Expression[ArrayLikeT] | None
 
     use_registry: bool
 
 
-class _ExpressionTrackerHeavy(TypedDict, Generic[ArrayLikeT], total=True):
+class _ExpressionTrackerHeavy(_ExpressionTrackerBase, Generic[ArrayLikeT], total=True):
     """
     Typed dict class to represent a heavy version of the expression tracker with full expression
     information from the original :class:`Expression`.
     """
 
     expression: Expression[ArrayLikeT]
-    gen: int | None
-    idx: int | None
-    random_state: int | None
-    how: ExpressionHow
-
     parent_1: Expression[ArrayLikeT] | None
-    parent_1_info: tuple[int | None, int | None] | None
     parent_2: Expression[ArrayLikeT] | None
-    parent_2_info: tuple[int | None, int | None] | None
-
-    use_registry: bool
 
 
 ExpressionLikeT: TypeAlias = list[str | Number] | Expression[ArrayLikeT]
@@ -1102,17 +1126,6 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int] | None], Generic[ArrayL
     new instance or *cheat* by using the methods: :func:`update_gen_idx`, :func:`update_parent`,
     :func:`update_random_state`, and :func:`update_how`. The `expression` property cannot be
     modified.
-
-    Methods
-    -------
-    update_gen_idx : method to update the generation and index of the expression.
-    update_parent : method to update the parent expressions.
-    update_random_state : method to update the random state.
-    update_how : method to update the strategy used to create the expression.
-    to_expression : method to convert the tracker instance back to an :class:`Expression` instance.
-    to_list : method to convert the tracker instance back to a list of expression nodes.
-    to_dict : method to convert the tracker instance to a reloadable dictionary for serialization.
-    from_dict : method to load the tracker instance from a dictionary (from :func:`to_dict`).
 
     Parameters
     ----------
@@ -1150,6 +1163,14 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int] | None], Generic[ArrayL
 
     See Also
     --------
+    update_gen_idx : method to update the generation and index of the expression.
+    update_parent : method to update the parent expressions.
+    update_random_state : method to update the random state.
+    update_how : method to update the strategy used to create the expression.
+    to_expression : method to convert the tracker instance back to an :class:`Expression` instance.
+    to_list : method to convert the tracker instance back to a list of expression nodes.
+    to_dict : method to convert the tracker instance to a reloadable dictionary for serialization.
+    from_dict : method to load the tracker instance from a dictionary (from :func:`to_dict`).
     from_expression : class method to create an :class:`ExpressionTracker` instance from an
         :class:`Expression` instance.
     to_expression : method to convert the tracker instance back to an :class:`Expression` instance.
@@ -1429,14 +1450,26 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int] | None], Generic[ArrayL
             return expression.export_list(simple=True)
         return expression
 
-    def to_dict(self) -> _ExpressionTrackerLite:
+    @overload
+    def to_dict(self, style: Literal["lite"] = "lite", /) -> _ExpressionTrackerLite: ...
+    @overload
+    def to_dict(self, style: Literal["mixed"], /) -> _ExpressionTrackerMixed: ...
+    @overload
+    def to_dict(self, style: Literal["heavy"], /) -> _ExpressionTrackerHeavy: ...
+
+    def to_dict(
+        self, style: Literal["lite", "mixed", "heavy"] = "lite", /
+    ) -> _ExpressionTrackerLite | _ExpressionTrackerMixed | _ExpressionTrackerHeavy:
         """
         Export the tracker instance to a reloadable dictionary for serialization.
 
         Returns
         -------
-        _ExpressionTrackerLite
-            A lightweight representation of the tracker instance for serialization.
+        _ExpressionTrackerLite | _ExpressionTrackerMixed | _ExpressionTrackerHeavy
+            A lightweight representation of the tracker instance with list of function unit
+            identities, or a heavyweight representation with full expression information for
+            serialization, or a mixed representation with both lightweight and heavyweight
+            information.
 
         See Also
         --------
@@ -1446,32 +1479,78 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int] | None], Generic[ArrayL
         to_list : method to convert the tracker instance back to a list of expression nodes.
         """
 
-        p_list: list[list[str | Number] | None] = []
-        for parent in (self.parent_1, self.parent_2):
-            if isinstance(parent, ExpressionTracker):
-                p_list.append(parent.to_list())
-            elif isinstance(parent, Expression):
-                p_list.append(parent.export_list(simple=True))
-            else:
-                p_list.append(parent)
+        if style == "lite":
+            p_list1: list[list[str | Number] | None] = []
+            for parent in (self.parent_1, self.parent_2):
+                if isinstance(parent, ExpressionTracker):
+                    p_list1.append(parent.to_list())
+                elif isinstance(parent, Expression):
+                    p_list1.append(parent.export_list(simple=True))
+                else:
+                    p_list1.append(parent)
+            return {
+                "expression": self.to_list(),
+                "gen": self.gen,
+                "idx": self.idx,
+                "random_state": self.random_state,
+                "how": self.how,
+                "parent_1": p_list1[0],
+                "parent_1_info": self.parent_1_info,
+                "parent_2": p_list1[1],
+                "parent_2_info": self.parent_2_info,
+                "use_registry": self.use_registry,
+            }
 
-        return {
-            "expression": self.to_list(),
-            "gen": self.gen,
-            "idx": self.idx,
-            "random_state": self.random_state,
-            "how": self.how,
-            "parent_1": p_list[0],
-            "parent_1_info": self.parent_1_info,
-            "parent_2": p_list[1],
-            "parent_2_info": self.parent_2_info,
-            "use_registry": self.use_registry,
-        }
+        if style == "mixed":
+            p_list2: list[Expression[ArrayLikeT] | list[str | Number] | None] = []
+            for parent in (self.parent_1, self.parent_2):
+                if isinstance(parent, ExpressionTracker):
+                    p_list2.append(parent.to_expression())
+                else:
+                    p_list2.append(parent)
+            return {
+                "expression": self.to_expression(),
+                "gen": self.gen,
+                "idx": self.idx,
+                "random_state": self.random_state,
+                "how": self.how,
+                "parent_1": p_list2[0],
+                "parent_1_info": self.parent_1_info,
+                "parent_2": p_list2[1],
+                "parent_2_info": self.parent_2_info,
+                "use_registry": self.use_registry,
+            }
+
+        if style == "heavy":
+            p_list3: list[Expression[ArrayLikeT] | None] = []
+            for parent in (self.parent_1, self.parent_2):
+                if isinstance(parent, ExpressionTracker):
+                    p_list3.append(parent.to_expression())
+                elif isinstance(parent, Expression) or parent is None:
+                    p_list3.append(parent)
+                else:
+                    p_list3.append(Expression.import_list(parent))
+            return {
+                "expression": self.to_expression(),
+                "gen": self.gen,
+                "idx": self.idx,
+                "random_state": self.random_state,
+                "how": self.how,
+                "parent_1": p_list3[0],
+                "parent_1_info": self.parent_1_info,
+                "parent_2": p_list3[1],
+                "parent_2_info": self.parent_2_info,
+                "use_registry": self.use_registry,
+            }
+
+        raise ValueError("Unknown style")
 
     @classmethod
     def from_dict(
         cls,
-        data: _ExpressionTrackerLite,
+        data: (
+            _ExpressionTrackerLite | _ExpressionTrackerMixed | _ExpressionTrackerHeavy
+        ),
         /,
         create_expression: bool = False,
         types: Iterable[type[FuncUnit[ArrayLikeT]]] = (
@@ -1494,7 +1573,7 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int] | None], Generic[ArrayL
 
         Parameters
         ----------
-        data : _ExpressionTrackerLite
+        data : _ExpressionTrackerLite | _ExpressionTrackerMixed | _ExpressionTrackerHeavy
             The dictionary representation of the tracker instance.
         create_expression : bool, default=False
             When importing the expressions (the expression itself and its parents), whether to
@@ -1529,12 +1608,19 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int] | None], Generic[ArrayL
                 if key == "expression":
                     raise ValueError("Expression is required.")
                 continue
+            if isinstance(value, Expression):
+                continue
             new_data[key] = Expression.import_list(
                 value, types=types, custom_registry=custom_registry, init=init
             )
         return cls(**new_data, **kwargs)
 
-    def __reduce__(self) -> tuple[Callable, tuple[_ExpressionTrackerLite]]:
+    def __reduce__(
+        self,
+    ) -> (
+        tuple[Callable, tuple[_ExpressionTrackerMixed, Literal[False]]]
+        | tuple[Callable, tuple[_ExpressionTrackerLite]]
+    ):
         """
         Custom reduce method for pickling the :class:`ExpressionTracker` instance. The referenced
         :class:`Expression` instances will be cast to a list of DFS-ordered function units to avoid
@@ -1542,9 +1628,12 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int] | None], Generic[ArrayL
 
         Returns
         -------
-        tuple[Callable, tuple[_ExpressionTrackerLite]]
+        tuple[Callable, tuple[_ExpressionTrackerMixed, Literal[False]]] | tuple[Callable, tuple[_ExpressionTrackerLite]]
             A tuple containing the callable to recreate the instance and its arguments.
         """
+        if Config.multiprocessing:
+            return (self.__class__.from_dict, (self.to_dict("mixed"), False))
+
         return (
             self.__class__.from_dict,
             (self.to_dict(),),
@@ -1719,9 +1808,10 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
     init_probs: tuple[float, float, float] | None, default=None
         The probabilities associated with each initialization method (`random`, `balanced`, `full`).
 
-    Methods
-    -------
+    See Also
+    --------
     init : method to initialize an :class:`Expression` instance with the specified parameters.
+    seed : method to construct an :class:`Expression` instance from a preset scaffold.
     crossover : method to perform crossover between two :class:`Expression` instances.
     reproduction : method to perform reproduction (copying) of an :class:`Expression` instance.
     mutation_subtree : method to perform subtree mutation on an :class:`Expression` instance.
@@ -1734,47 +1824,41 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
     )
     min_height: int = field(default=0)
     max_height: int = field(default=5)
-    init_probs: tuple[float, float, float] | None = field(default=None)
 
-    _max_height_allowed: int = field(default=10, init=True, repr=False)
-    init_methods: tuple[
-        ExpressionInitOptions, ExpressionInitOptions, ExpressionInitOptions
-    ] = field(default=("random", "balanced", "full"), init=False, repr=False)
-    _init_weights: NDArray[np.float64] = field(
-        default_factory=lambda: np.ones(3, dtype=np.float64), init=False, repr=False
+    init_methods: tuple[ExpressionInitOptions, ...] = field(
+        default=("random", "balanced", "full"), init=True, repr=False
     )
+    init_probs: tuple[float, ...] | None = field(default=None, init=True, repr=False)
+
+    # do not change max_height_allowed unless you absolutely need to
+    # stackoverflow warning
+    max_height_allowed: int = field(default=10, init=True, repr=False)
+
+    _cache: list[Any] = field(default_factory=list, init=False, repr=False)
 
     def __post_init__(self) -> None:
         """
         Post initialization processing to set the initial probabilities of the initialization
         methods. The probabilities are normalized to sum to 1.
         """
-        if self.max_height > self._max_height_allowed:
-            raise ValueError(f"Max height cannot exceed {self._max_height_allowed}.")
+        if self.min_height < 0 or self.max_height < 0:
+            raise ValueError("Min height and max height must be non-negative.")
+        if self.min_height > self.max_height:
+            raise ValueError("Min height cannot exceed max height.")
+        if self.max_height > self.max_height_allowed:
+            raise ValueError(f"Max height cannot exceed {self.max_height_allowed}.")
 
-        probs = self.init_probs
-        if probs is None:
-            probs = (1, 1, 1)
-        probs = np.array(probs, dtype=np.float64)
-        if np.any(probs < 0) or np.allclose(probs, 0):
-            raise ValueError(
-                "Invalid initial probabilities. Must be non-negative and "
-                "have at least one non-zero element."
-            )
-        self._init_weights[:] = probs / probs.sum()
+        n_methods = len(self.init_methods)
+        if n_methods == 0 or n_methods > 3:
+            raise ValueError("Invalid initialization methods.")
+        self._cache.append(get_normalized_weights(self.init_probs, self.init_methods))
 
     @property
     def init_weights(self) -> NDArray[np.float64]:
         """
-        The weights associated with each initialization method for random selection. Currently,
-        only `random`, `balanced`, and `full` methods are supported.
-
-        Returns
-        -------
-        NDArray[np.float64]
-            The normalized weights for each initialization method.
+        The normalized weights for the initialization methods.
         """
-        return self._init_weights
+        return self._cache[0]
 
     @overload
     def init(
@@ -1817,7 +1901,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
     ):
         """
-        Initialize an :class:`Expression` with the specified parameters.
+        Randomly initialize an :class:`Expression` with the specified parameters.
 
         Parameters
         ----------
@@ -1856,13 +1940,18 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
             The initialized expression (and the expression tracker, if requested).
 
+        Raises
+        ------
+        ValueError
+            One of the following:
+
+            - Invalid initialization method.
+            - Invalid height range
+
         See Also
         --------
-        psr_collection : The collection of function units available for initialization.
-        min_height : The minimum height of the expression.
-        max_height : The maximum height of the expression.
-        init_weights : The weights associated with each initialization method for random selection.
         ExpressionTracker : The tracker class used to monitor the initialization process.
+        seed : Method to import an :class:`Expression` tree from a preset scaffold.
         """
         rng = np.random.default_rng(random_state)
         if method is None:
@@ -1933,6 +2022,151 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
             expression=expression,
             random_state=random_state if isinstance(random_state, int) else None,
             how=f"init-{init_method}",
+            **tracker_props,
+        )
+        return expression, tracker
+
+    @overload
+    def seed(
+        self,
+        nodes: list[str | Number | FuncUnit],
+        /,
+        *,
+        types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
+            Operation,
+            Variable,
+            Constant,
+            DelayedConstant,
+        ),
+        custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
+        init: bool = False,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        return_tracker: Literal[True],
+        tracker_props: dict[str, Any] | None = None,
+    ) -> Expression[ArrayLikeT]: ...
+    @overload
+    def seed(
+        self,
+        nodes: list[str | Number | FuncUnit],
+        /,
+        *,
+        types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
+            Operation,
+            Variable,
+            Constant,
+            DelayedConstant,
+        ),
+        custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
+        init: bool = False,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        return_tracker: Literal[False] = False,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]: ...
+
+    def seed(
+        self,
+        nodes: list[str | Number | FuncUnit],
+        /,
+        *,
+        types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
+            Operation,
+            Variable,
+            Constant,
+            DelayedConstant,
+        ),
+        custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
+        init: bool = False,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool = True,
+        return_tracker: bool = False,
+        tracker_props: dict[str, Any] | None = None,
+    ) -> (
+        Expression[ArrayLikeT]
+        | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+    ):
+        """
+        Initialize an :class:`Expression` from a seed scaffold. This can be useful in the PSR
+        discovery process to provide some domain knowledge to guide the search process in the
+        genetic programming context.
+
+        The import is directly handled by the method :func:`FuncUnit.import_list`.
+
+        Parameters
+        ----------
+        nodes : list[str | Number | FuncUnit]
+            The DFS-ordered nodes to construct an :class:`Expression` tree.
+
+            See :func:`FuncUnit.import_list` for more details on the expected format of the `nodes`,
+            `types`, `custom_registry`, and `init` parameters.
+        types : Iterable[type["FuncUnit[ArrayLikeT]"]]
+            The types of the nodes in the expression tree.
+        custom_registry : dict[str | Number, FuncUnit[ArrayLikeT]] | None
+            A custom registry of function units to use during expression construction.
+        init : bool
+            Whether to initialize an unknown function unit.
+        min_height : int | None
+            The minimum height of the expression tree.
+        max_height : int | None
+            The maximum height of the expression tree.
+        enforce_height : bool
+            Whether to enforce the height constraints.
+        return_tracker : bool
+            Whether to return the expression tracker.
+        tracker_props : dict[str, Any] | None
+            Additional properties to pass to the expression tracker. For a seed expression, the keys
+            should be limited to `idx` only and the `gen` should be 0.
+
+        Returns
+        -------
+        Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
+            The constructed expression and, if requested, the expression tracker.
+
+        Raises
+        ------
+        ValueError
+            If the expression cannot be constructed or if the height constraints are violated.
+
+        See Also
+        --------
+        Expression.import_list : Method to import a list of DFS-order function units to an
+            :class:`Expression` tree.
+        init : Class method to randomly initialize an :class:`Expression` tree.
+        """
+        expression = Expression.import_list(
+            nodes, types=types, custom_registry=custom_registry, init=init
+        )
+        if enforce_height:
+            min_ = min_height if min_height is not None else self.min_height
+            max_ = max_height if max_height is not None else self.max_height
+
+            min_h = max(0, min_)
+            max_h = max(0, max_)
+            exp_h = expression.height
+            if min_h > max_h:
+                raise ValueError("Invalid height range.")
+            if exp_h < min_h or exp_h > max_h:
+                raise ValueError(
+                    f"Expression height {exp_h} out of bounds [{min_h}, {max_h}]."
+                )
+
+        if not return_tracker:
+            return expression
+
+        tracker_props = tracker_props or {}
+        tracker_props.setdefault("gen", 0)
+        tracker = ExpressionTracker(
+            expression=expression,
+            random_state=None,
+            how="seed",
+            parent_1=None,
+            parent_1_info=None,
+            parent_2=None,
+            parent_2_info=None,
             **tracker_props,
         )
         return expression, tracker
@@ -2035,6 +2269,11 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         -------
         Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
             The newly created expression (and its tracker, if requested).
+
+        Raises
+        ------
+        ValueError
+            If the expression cannot be constructed or if the height constraints are violated.
 
         See Also
         --------
@@ -2169,6 +2408,11 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
             The newly created expression (and its tracker, if requested).
 
+        Raises
+        ------
+        ValueError
+            If the expression cannot be constructed or if the height constraints are violated.
+
         See Also
         --------
         ExpressionTrackerBuilder : Decorator for automatically building expression trackers.
@@ -2280,6 +2524,11 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         -------
         Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
             The newly created expression (and its tracker, if requested).
+
+        Raises
+        ------
+        ValueError
+            If the expression cannot be constructed or if the height constraints are violated.
 
         See Also
         --------
@@ -2420,6 +2669,11 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         -------
         Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
             The newly created expression (and its tracker, if requested).
+
+        Raises
+        ------
+        ValueError
+            If the expression cannot be constructed or if the height constraints are violated.
 
         See Also
         --------
@@ -2565,6 +2819,11 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
             The newly created expression (and its tracker, if requested).
 
+        Raises
+        ------
+        ValueError
+            If the expression cannot be constructed or the function unit collection is incomplete.
+
         See Also
         --------
         ExpressionTrackerBuilder : Decorator for automatically building expression trackers.
@@ -2699,10 +2958,17 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         Expression[ArrayLikeT] | tuple[Expression[ArrayLikeT], ExpressionTracker[ArrayLikeT]]
             The newly created expression (and its tracker, if requested).
 
+        Raises
+        ------
+        ValueError
+            If the expression cannot be constructed or if the height constraints are violated.
+
         See Also
         --------
         ExpressionTrackerBuilder : Decorator for automatically building expression trackers.
         crossover : Method for performing crossover between two expressions.
+        mutation_subtree : Method for performing subtree mutation on an expression.
+        mutation_hoist : Method for performing hoisting mutation on an expression.
         mutation_point : Method for performing point mutation on an expression.
         """
         rng = np.random.default_rng(random_state)
@@ -2764,7 +3030,8 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
                 self.psr_collection,
                 self.min_height,
                 self.max_height,
+                self.init_methods,
                 self.init_probs,
-                self._max_height_allowed,
+                self.max_height_allowed,
             ),
         )

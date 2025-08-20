@@ -2093,3 +2093,7 @@ class PSRCollection(
             replace=replace,
             copy=copy,
         )
+
+
+# default global PSR collection
+psr_collection: PSRCollection = PSRCollection()

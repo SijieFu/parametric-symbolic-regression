@@ -116,3 +116,6 @@ ExpressionHow: TypeAlias = (
     | tuple[str, str]
     | None
 )
+
+# scoring options
+ScoringOptions: TypeAlias = Literal["mae", "mse", "rmse", "r2"]
