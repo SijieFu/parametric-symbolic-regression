@@ -1200,6 +1200,19 @@ class Collection(Generic[KeyT, ValueT]):
             f"weights={weights!r})"
         )
 
+    def __reduce__(
+        self,
+    ) -> tuple[type[Self], tuple[list[KeyT], list[ValueT], list[float]]]:
+        """
+        Serialize a :class:`Collection` instance.
+
+        Returns
+        -------
+        tuple[type[Self], tuple[list[KeyT], list[ValueT], list[float]]]
+            The class type and the serialized data.
+        """
+        return (self.__class__, (self.keys, self.values, self.weights.tolist()))
+
 
 class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
     """
@@ -1274,7 +1287,7 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
 
     @property
     def key_attr(self) -> str:
-        return self._key_attr
+        return self.__class__._key_attr
 
     def add(
         self,

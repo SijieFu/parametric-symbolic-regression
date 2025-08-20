@@ -18,6 +18,7 @@ from copy import deepcopy
 import inspect
 import pickle
 import re
+import sys
 from typing import (
     Any,
     Callable,
@@ -26,6 +27,7 @@ from typing import (
     Hashable,
     Iterable,
     Literal,
+    Never,
     NoReturn,
     Self,
     Sequence,
@@ -41,6 +43,7 @@ from numpy.typing import NDArray
 
 from .base import InstanceRegistry
 from .formatter import Formatter
+from ..config import Config
 from ..typing import ArrayLike, Number
 
 ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
@@ -685,6 +688,10 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
             return False
         return True
 
+    @abstractmethod
+    def __reduce__(self) -> str | tuple[Any, ...]:
+        return super().__reduce__()
+
 
 class SingletonFuncUnit(
     FuncUnit[ArrayLikeT],
@@ -705,12 +712,6 @@ class SingletonFuncUnit(
         Whether to create a singleton instance of the function unit. When creating a singleton
         instance, it is stored in the class-level dictionary of instances. Otherwise, a new instance
         is created each time, which is not recommended in most cases.
-    overwrite : bool, default=False
-        Whether to overwrite an existing instance of the function unit with the same key/name.
-        If set to True, the existing instance will be replaced with the new instance. If set to
-        False, a new instance will be created, and the existing instance will be preserved.
-
-        Only applies when `singleton` is set to True.
 
     Properties
     ----------
@@ -729,9 +730,7 @@ class SingletonFuncUnit(
     """
 
     @abstractmethod
-    def __new__(
-        cls, *args: Any, singleton: bool = True, overwrite: bool = False, **kwargs: Any
-    ) -> Self:
+    def __new__(cls, *args: Any, singleton: bool = True, **kwargs: Any) -> Self:
         """
         Create a new instance of the function unit. This method is overridden in subclasses to
         implement the singleton pattern.
@@ -754,6 +753,25 @@ class SingletonFuncUnit(
         if not self.is_singleton:
             self.add_instance(self.key, self)
         return self
+
+    @property
+    def is_singleton(self) -> bool:
+        """
+        Check if the function unit is a singleton, i.e., is registered in the class-level dictionary
+        of instances and is the only instance corresponding to its `key` among all singleton
+        instances of the same class.
+
+
+        Returns
+        -------
+        bool
+            True if the function unit is a singleton, False otherwise.
+
+        See Also
+        --------
+        copy : method to make a copy of the function unit. The copy of a singleton is itself.
+        """
+        return self.__class__.has_instance(self.key, self)
 
 
 class IndexedFuncUnit(ABC):
@@ -811,13 +829,13 @@ class IndexedFuncUnit(ABC):
 
         if not prefix.isidentifier() or prefix[-1].isdigit():
             raise ValueError(
-                f"Invalid prefix: {prefix}. Must be a valid Python identifier "
+                f"Invalid prefix: {prefix!r}. Must be a valid Python identifier "
                 "and not end with a digit."
             )
 
         if (val := cls._prefix_dict.get(prefix)) is not None:
             raise ValueError(
-                f"Prefix '{prefix}' has been claimed by another class ({val.__name__}). "
+                f"Prefix {prefix!r} has been claimed by another class ({val.__name__!r}). "
                 f"Claimed prefixes: {', '.join(cls.get_prefix_list())}."
             )
 
@@ -841,7 +859,7 @@ class IndexedFuncUnit(ABC):
         str
             The prefix name for the indexed function unit.
         """
-        return self._prefix
+        return self.__class__._prefix
 
     @prefix.setter
     def prefix(self, value: str) -> NoReturn:
@@ -995,8 +1013,8 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
     at least one argument and return a value of the same type as the input.
 
     Note that singleton mode is implemented for operations with the same name, so creating an
-    operation with an existing name will return the existing instance unless `overwrite=True` is
-    passed.
+    operation with an existing name will return the existing instance and the input parameters
+    will be ignored.
     """
 
     @property
@@ -1011,68 +1029,71 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         cls,
         name: str,
         /,
-        *,
-        arity: int,
-        operation: Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number],
-        formatter: Formatter | tuple[str, Sequence[bool], bool],
+        arity: int | None = None,
+        operation: (
+            Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number] | None
+        ) = None,
+        formatter: Formatter | tuple[str, Sequence[bool], bool] | None = None,
         singleton: bool = True,
-        overwrite: bool = False,
         no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> Self:
         """
-        singleton mode implementation for operations with the same name
+        Singleton mode implementation for operations with the same name.
 
         Returns
         -------
         Self
             The created or existing operation instance.
         """
-        if not singleton:
+        if not singleton or not Config._allow_singleton:
             return super().__new__(cls)
 
-        if (instance := cls.get_instance(name)) and not overwrite:
-            if not no_warning:
+        if instance := cls.get_instance(name):
+            if no_warning or Config._multiprocessing:
+                pass
+            elif (
+                any(x is not None for x in [arity, operation, formatter])
+                or weight != instance.weight
+            ):
                 warnings.warn(
                     f"Operation '{name}' already exists. Returning existing instance. "
-                    "The input parameters are ignored. Use `overwrite=True` for updating."
+                    "The input parameters are ignored."
                 )
             return instance
 
         instance = super().__new__(cls)
-        # if instance is None:
-        #     raise RuntimeError(
-        #         f"Failed to create a new instance of {cls.__name__} with name '{name}'."
-        #     )
-        cls.add_instance(name, instance, check_key_mismatch=False, overwrite=overwrite)
+        cls.add_instance(name, instance, check_key_mismatch=False)
         return instance
 
     def __init__(
         self,
         name: str,
         /,
-        *,
-        arity: int,
-        operation: Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number],
-        formatter: Formatter | tuple[str, Sequence[bool], bool],
+        arity: int | None = None,
+        operation: (
+            Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number] | None
+        ) = None,
+        formatter: Formatter | tuple[str, Sequence[bool], bool] | None = None,
         singleton: bool = True,
-        overwrite: bool = False,
         no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> None:
         """
         Initialize the operation with a callable that defines the operation's behavior. Note that
         singleton mode is implemented for operations with the same name, so creating an operation
-        with an existing name will return the existing instance unless `overwrite=True` is passed.
+        with an existing name will return the existing instance.
 
         Parameters
         ----------
         name : str
             The name of the operation. The name must be a valid Python identifier.
-        arity : int
+        arity : int | None
             The number of arguments the operation takes. This is used to validate the number of
             arguments passed to the operation during evaluation. This should be at least 1.
-        operation : Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number]
+
+            Must be provided when initializing a new or non-singleton operation.
+        operation : Callable[[*tuple[ArrayLikeT | Number, ...]], ArrayLikeT | Number] | None
             A callable that takes any number of arguments and returns a value of type T/int/float.
             For example, a callable that takes two arguments and returns their sum.
 
@@ -1080,7 +1101,9 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             - The callable must be serializable using `pickle`, which means it cannot be a lambda
             function or a nested function. If you need to use a lambda function, you can serialize
             it using `dill` or `cloudpickle` to ensure it can be pickled and unpickled correctly.
-        formatter : Formatter | tuple[str, Sequence[bool], bool]
+
+            Must be provided when initializing a new or non-singleton operation.
+        formatter : Formatter | tuple[str, Sequence[bool], bool] | None
             A template/formatter for the operation, used for formatting the mathematical expression
             that uses this operation.
 
@@ -1090,20 +1113,20 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             - `protection_rules: Sequence[bool]`: The protection rules to apply to the formatted
             string.
             - `needs_protection: bool`: Whether the formatted string needs protection.
-        singleton : bool, default=True (keyword-only)
+
+            Must be provided when initializing a new or non-singleton operation.
+        singleton : bool, default=True
             Whether to create a singleton instance of the operation. If True, the operation will be
             stored in the class-level dictionary of instances. If False, a new instance will be
             created each time, which is not recommended in most cases.
-        overwrite : bool, default=False (keyword-only)
-            Whether to overwrite an existing operation with the same name. If False and an operation
-            with the same name already exists, the existing operation will be returned. Any provided
-            parameters will be ignored.
-            - Only applicable when `singleton` is set to True.
-            - Only used in instantiation (`__new__`); ignored in `__init__`.
-        no_warning : bool, default=False (keyword-only)
+
+            To suppress singleton mode while deserializing (loading a pickled :func:`Operation`
+            instance), use the context manager :method:`psr.config.Config.sandbox`. Otherwise, the
+            load may fail due to `name` conflicts.
+        no_warning : bool, default=False
             Whether to suppress warnings about existing operation with the same name, in which case,
-            the input parameter may be ignored when `overwrite=False`.
-        weight : int | float, default=1. (keyword-only)
+            the input parameter may be ignored.
+        weight : int | float, default=1.0
             The weight of the operation in all `Operation` instances. This is used for randomization
             purposes in the genetic programming process for symbolic regression.  Should be
             non-negative.
@@ -1121,6 +1144,13 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         if hasattr(self, "_name"):
             # the instance was initialized before
             return
+
+        if arity is None:
+            raise ValueError("`arity` must be provided")
+        if operation is None:
+            raise ValueError("`operation` must be provided")
+        if formatter is None:
+            raise ValueError("`formatter` must be provided")
 
         try:
             self.name = name
@@ -1473,6 +1503,38 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             return False
         return True
 
+    def __reduce__(
+        self,
+    ) -> (
+        tuple[type[Self], tuple[Any, ...]]
+        | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
+    ):
+        """
+        Serialize the :class:`Operation` instance for pickling. When in subprocess mode, make sure
+        to initialize the function units in the main process first and use singleton mode for
+        :class:`Operation`'s - this will save time and memory.
+
+        Returns
+        -------
+        tuple[type[Self], tuple[Any, ...]] | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
+            A tuple containing the class type and the constructor arguments (and any additional
+            state).
+        """
+        if (sgl := self.is_singleton) and Config._multiprocessing:
+            return (self.__class__, (self._name,))
+
+        return (
+            self.__class__,
+            (
+                self._name,
+                self._arity,
+                self._operation,
+                self.formatter.to_tuple(),
+                sgl,
+            ),
+            {"weight": self.weight},
+        )
+
 
 class Variable(
     SingletonFuncUnit[ArrayLikeT, int], IndexedFuncUnit, Generic[ArrayLikeT], prefix="X"
@@ -1504,46 +1566,46 @@ class Variable(
         cls,
         index: int,
         /,
-        *,
         prefix: str | None = None,
         name: str | None = None,
         singleton: bool = True,
-        overwrite: bool = False,
         no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> Self:
         """
-        singleton mode implementation for variables with the same index
+        Singleton mode implementation for variables with the same index
 
         Returns
         -------
         Self
             The created or existing variable instance.
         """
-        if not singleton:
+        if not singleton or not Config._allow_singleton:
             return super().__new__(cls)
 
-        if (instance := cls.get_instance(index)) and not overwrite:
-            if not no_warning:
+        if instance := cls.get_instance(index):
+            if no_warning or Config._multiprocessing:
+                pass
+            elif (
+                any(x is not None for x in [prefix, name]) or weight != instance.weight
+            ):
                 warnings.warn(
                     f"Variable with index '{index}' already exists. Returning existing instance. "
-                    "The input parameters are ignored. Use `overwrite=True` for updating."
+                    "The input parameters are ignored."
                 )
             return instance
 
         instance = super().__new__(cls)
-        cls.add_instance(index, instance, check_key_mismatch=False, overwrite=overwrite)
+        cls.add_instance(index, instance, check_key_mismatch=False)
         return instance
 
     def __init__(
         self,
         index: int,
         /,
-        *,
         prefix: str | None = None,
         name: str | None = None,
         singleton: bool = True,
-        overwrite: bool = False,
         no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> None:
@@ -1568,25 +1630,23 @@ class Variable(
 
             **Note**: For custom variable names, you need to make sure that different variables are
             not created with the same name. Otherwise, this could cause ambiguity in an expression.
-        singleton : bool, default=True (keyword-only)
+        singleton : bool, default=True
             Whether to enable singleton mode for the variable. If True, the variable will be stored
             in the class-level dictionary of instances. If False, a new instance will be created
             each time the variable is instantiated, which is not recommended in most cases.
-        overwrite : bool, default=False (keyword-only)
-            Whether to overwrite an existing variable with the same `index`. If False and a variable
-            with the same `index` already exists, the existing variable will be returned. Any
-            provided parameters will be ignored.
 
-            Only used in instantiation (`__new__`); ignored in `__init__`.
-        no_warning : bool, default=False (keyword-only)
+            To suppress singleton mode while deserializing (loading a pickled :func:`Operation`
+            instance), use the context manager :method:`psr.config.Config.sandbox`. Otherwise, the
+            load may fail due to `index` conflicts.
+        no_warning : bool, default=False
             Whether to suppress warnings about existing variable with the same index, in which case,
-            the input parameter may be ignored when `overwrite=False`.
-        weight : int | float, default=1. (keyword-only)
+            the input parameter may be ignored.
+        weight : int | float, default=1.0
             The weight of the variable in all `Variable` instances. This is used for randomization
             purposes in the genetic programming process for symbolic regression.  Should be
             non-negative.
         """
-        if hasattr(self, "_name"):
+        if hasattr(self, "_index"):
             # the instance was initialized before
             return
 
@@ -1872,6 +1932,30 @@ class Variable(
             return True
         return False
 
+    def __reduce__(
+        self,
+    ) -> (
+        tuple[type[Self], tuple[Any, ...]]
+        | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
+    ):
+        """
+        Serialize the :class:`Variable` instance for pickling. When in subprocess mode, make sure to
+        initialize the function units in the main process first and use singleton mode for
+        :class:`Variable`'s - this will save time and memory.
+
+        Returns
+        -------
+        tuple[type[Self], tuple[Any, ...]] | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
+            A tuple containing the class type, the constructor arguments (and the state dictionary).
+        """
+        if (sgl := self.is_singleton) and Config._multiprocessing:
+            return (self.__class__, (self._index,))
+        return (
+            self.__class__,
+            (self._index, self._prefix, self._name, sgl),
+            {"weight": self._weight},
+        )
+
 
 class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
     """
@@ -1889,17 +1973,15 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         Alias for `value`. The `key` is used to identify the constant instance in the class-level
         instance regictry (`dict`).
         """
-        return self.value
+        return self._value
 
     def __new__(
         cls,
         value: Number,
         /,
-        *,
         name: str | None = None,
         needs_protection: bool = False,
         singleton: bool = True,
-        overwrite: bool = False,
         no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> Self:
@@ -1911,30 +1993,34 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         Self
             The created or existing constant instance.
         """
-        if not singleton:
+        if not singleton or not Config._allow_singleton:
             return super().__new__(cls)
 
-        if (instance := cls.get_instance(value)) and not overwrite:
-            if not no_warning:
+        if instance := cls.get_instance(value):
+            if no_warning or Config._multiprocessing:
+                pass
+            elif (
+                name is not None
+                or needs_protection != instance.needs_protection
+                or weight != instance.weight
+            ):
                 warnings.warn(
                     f"Constant with value {value} already exists. Returning existing instance. "
-                    "The input parameters are ignored. Use `overwrite=True` for updating."
+                    "The input parameters are ignored."
                 )
             return instance
 
         instance = super().__new__(cls)
-        cls.add_instance(value, instance, check_key_mismatch=False, overwrite=overwrite)
+        cls.add_instance(value, instance, check_key_mismatch=False)
         return instance
 
     def __init__(
         self,
         value: Number,
         /,
-        *,
         name: str | None = None,
         needs_protection: bool = False,
         singleton: bool = True,
-        overwrite: bool = False,
         no_warning: bool = False,
         weight: int | float = 1.0,
     ) -> None:
@@ -1954,25 +2040,23 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             Whether the constant value needs to be protected with parentheses when formatted. For
             example, if the `name` is a mathematical expression `1 + e`, it should be protected with
             parentheses to ensure correct evaluation order.
-        singleton : bool, default=True (keyword-only)
+        singleton : bool, default=True
             Whether to enable singleton mode for the constant. If True, the constant will be stored
             in the class-level dictionary of instances. If False, a new instance will be created
             each time the constant is instantiated, which is not recommended in most cases.
-        overwrite : bool, default=False (keyword-only)
-            Whether to overwrite an existing constant with the same value. If False and an operation
-            with the same name already exists, the existing operation will be returned. Any provided
-            parameters will be ignored.
 
-            Only used in instantiation (`__new__`); ignored in `__init__`.
-        no_warning : bool, default=False (keyword-only)
+            To suppress singleton mode while deserializing (loading a pickled :func:`Operation`
+            instance), use the context manager :method:`psr.config.Config.sandbox`. Otherwise, the
+            load may fail due to `value` conflicts.
+        no_warning : bool, default=False
             Whether to suppress warnings about existing constant with the same value, in which case,
-            the input parameter may be ignored when `overwrite=False`.
-        weight : int | float, default=1. (keyword-only)
+            the input parameter may be ignored.
+        weight : int | float, default=1.0
             The weight of the constant in all `Constant` instances. This is used for randomization
             purposes in the genetic programming process for symbolic regression. Should be
             non-negative.
         """
-        if hasattr(self, "_name"):
+        if hasattr(self, "_value"):
             # the instance was initialized before
             return
 
@@ -2282,6 +2366,30 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             return True
         return False
 
+    def __reduce__(
+        self,
+    ) -> (
+        tuple[type[Self], tuple[Any, ...]]
+        | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
+    ):
+        """
+        Serialize the :class:`Constant` instance for pickling. When in subprocess mode, make sure to
+        initialize the function units in the main process first and use singleton mode for
+        :class:`Constant`'s - this will save time and memory.
+
+        Returns
+        -------
+        tuple[type[Self], tuple[Any, ...]] | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
+            A tuple containing the class type, the constructor arguments (and the state dictionary).
+        """
+        if (sgl := self.is_singleton) and Config._multiprocessing:
+            return (self.__class__, (self._value,))
+        return (
+            self.__class__,
+            (self._value, self._name, self._needs_protection, self._weight, sgl),
+            {"weight": self._weight},
+        )
+
 
 class DelayedConstant(
     FuncUnit[ArrayLikeT], IndexedFuncUnit, Generic[ArrayLikeT], immutable=False
@@ -2338,24 +2446,26 @@ class DelayedConstant(
 
     Examples
     --------
-    >>> # use explicit subclassing - no type hint though
+    >>> # 1. use explicit subclassing - no type hint though
     >>> class DelayedConstantPos(
     >>>     DelayedConstant, prefix="C_p", initial_guess=1.0, bounds=(0, None), weight=1.0
     >>> ):
     >>>     pass
-    >>> # use built-in class method with type hint
+    >>> # 2. use built-in class method with type hint
     >>> DelayedConstantNeg = DelayedConstant.create_subclass(
     >>>     "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0), weight=1.0
     >>> )
+    >>> # 3. use __new__
+    >>> delayed_constant_small = DelayedConstant(
+    >>>     prefix="C_s", class_name="DelayedConstantSmall", initial_guess=0.0, bounds=(-10, 10),
+    >>>     weight=1.0,
+    >>> )  # this will be an instance of `DelayedConstantSmall`
     """
 
     _prefix: str = "C"
     _initial_guess: float = 0.0
     _bounds: tuple[float | None, float | None] = (None, None)
     _weight: int | float = 1.0
-
-    # by default, the index of delayed constants is None until it is set
-    _index: int | None = None
 
     def __init_subclass__(
         cls,
@@ -2365,6 +2475,30 @@ class DelayedConstant(
         weight: int | float = 1.0,
         **kwargs: Any,
     ) -> None:
+        """
+        Initialize a subclass of :class:`DelayedConstant`. Each :class:`DelayedConstant` class or
+        subclass (and its instances) can only carry one unique `key` and one unique `initial_guess`,
+        and one unique `bounds`. Thus, to get a new instance with a different configuration, you
+        must create a new subclass.
+
+        Parameters
+        ----------
+        prefix : str, default="C"
+            The prefix for the delayed constant. Must be a valid Python identifier and may not end
+            with a digit.
+
+            The prefix must be unique from existing :class:`IndexedFuncUnit` subclasses.
+        initial_guess : Number, default=0.0
+            The initial guess value for the delayed constant. Must be a finite number.
+        bounds : tuple[Number | None, Number | None], default=(None, None)
+            The lower and upper bounds for the delayed constant.
+        weight : int | float, default=1.0
+            The weight of the delayed constant. Should be non-negative.
+
+        See Also
+        --------
+        create_subclass : Class method to dynamically create a new subclass of DelayedConstant.
+        """
         if not np.isfinite(initial_guess):
             raise ValueError("Invalid initial guess: must be a finite number.")
         cls._initial_guess = initial_guess
@@ -2397,9 +2531,7 @@ class DelayedConstant(
                 f"Found existing class `{sub.__name__}` with the same configuration. "
                 f"Use `DelayedConstant.get(prefix={sub.get_prefix()})` to retrieve the class."
             )
-
-        FuncUnit.__init_subclass__(**kwargs)
-        IndexedFuncUnit.__init_subclass__(prefix=prefix, **kwargs)
+        super().__init_subclass__(prefix=prefix, **kwargs)
 
     @classmethod
     def create_subclass(
@@ -2446,20 +2578,152 @@ class DelayedConstant(
         """
         if not name.isidentifier():
             raise ValueError(
-                f"Invalid class name: {name}. Must be a valid Python identifier."
+                f"Invalid class name: {name!r}. Must be a valid Python identifier."
+            )
+
+        # check if the class name has been used by another subclass
+        module = sys.modules[__name__]
+        if name in module.__dict__:
+            raise ValueError(
+                f"Class name {name!r} is already used by another subclass."
             )
 
         # Dynamically create the subclass
         new_class: type["DelayedConstant[ArrayLikeT]"] = type(
             name,
             (cls,),
-            {},
+            {"__module__": __name__},
             prefix=prefix,
             initial_guess=initial_guess,
             bounds=bounds,
             weight=weight,
         )
+        # Register the class in the module's global namespace
+        setattr(module, name, new_class)
         return new_class
+
+    def __new__(
+        cls,
+        prefix: str | None = None,
+        class_name: str | None = None,
+        initial_guess: Number | None = None,
+        bounds: tuple[Number | None, Number | None] | None = None,
+        weight: int | float = 1.0,
+    ) -> Self | "DelayedConstant[ArrayLikeT]":
+        """
+        Create a new instance if no argument is provided or dynamically create a new subclass with
+        the input parameters (similar to the :func:`create_subclass` method) and return an instance
+        of it.
+        """
+        if prefix is None or Config._multiprocessing:
+            return super().__new__(cls)
+
+        # not in multiprocessing - the other parameters must be provided
+        if not prefix.isidentifier() or prefix[-1].isdigit():
+            raise ValueError(
+                f"Invalid prefix: {prefix!r}. Must be a valid Python identifier "
+                "and not end with a digit."
+            )
+        if class_name is None or initial_guess is None or bounds is None:
+            raise ValueError(
+                "Must provide `class_name`, `initial_guess`, and `bounds`."
+            )
+        if not class_name.isidentifier():
+            raise ValueError(
+                f"Invalid class name: {class_name!r}. Must be a valid Python identifier."
+            )
+
+        subclasses = [cls] + cls.__subclasses__()
+        for subcls in subclasses:
+            if initial_guess == subcls.initial_guess and bounds == subcls.bounds:
+                if not Config._allow_singleton:
+                    # in sandbox mode - ignore prefix and class_name when match found
+                    instance = subcls()
+                    instance.class_name_ = class_name  # type: ignore
+                    instance.prefix_ = prefix  # type: ignore
+                    instance.weight_ = weight  # type: ignore
+                else:
+                    # not in sandbox mode - must be unique
+                    raise ValueError(
+                        f"Duplicate subclass configuration found. "
+                        f"{subcls} was already created."
+                    )
+
+        # no existing config - create a new and unique subclass
+        prefix_keys = cls._prefix_dict.keys()
+        subclass_names = set(subcls.__name__ for subcls in subclasses)
+        conflict_found = prefix in prefix_keys or class_name in subclass_names
+        if conflict_found and Config._allow_singleton:
+            # not in sandbox mode
+            raise ValueError(
+                f"Class/subclass with a same prefix or class name was already created."
+            )
+
+        prefix_ = prefix
+        while True:
+            if prefix not in prefix_keys:
+                break
+            prefix = f"{prefix}_b"
+        class_name_ = class_name
+        while True:
+            if class_name not in subclass_names:
+                break
+            class_name = f"{class_name}_b"
+        instance = cls.create_subclass(
+            class_name,
+            prefix=prefix,
+            initial_guess=initial_guess,
+            bounds=bounds,
+            weight=weight,
+        )()
+        if not Config._allow_singleton:
+            instance.prefix_ = prefix_  # type: ignore
+            instance.class_name_ = class_name_  # type: ignore
+            instance.weight_ = weight  # type: ignore
+        return instance
+
+    def __init__(
+        self,
+        prefix: str | None = None,
+        class_name: str | None = None,
+        initial_guess: Number | None = None,
+        bounds: tuple[Number | None, Number | None] | None = None,
+        weight: int | float = 1.0,
+    ) -> None:
+        """
+        Create a new instance if no argument is provided or dynamically create a new subclass with
+        the input parameters (similar to the :func:`create_subclass` method) and return an instance
+        of it.
+
+        **Note**: `prefix`, `class_name` and `weight` may be ignored or altered if in sandbox mode
+        (:func:`psr.config.Config.sandbox`), either when an existing (sub)class instance of
+        :class:`DelayedConstant` is found with the same `initial_guess` and `bounds`, or when
+        `prefix` or `class_name` conflicts with existing ones. In such cases, the original values
+        will be stored in `prefix_`, `class_name_`, ..., properties of the returned **instance**.
+        In normal mode, an exception is raised in such cases.
+
+        See `__new__` for more details.
+
+        Parameters
+        ----------
+        prefix : str | None
+            The prefix for the delayed constant. If not provided, a new instance of the current
+            class in returned.
+        class_name : str | None
+            The class name for the delayed constant to create a new subclass.
+        initial_guess : Number | None
+            The initial guess for the delayed constant to create a new subclass.
+        bounds : tuple[Number | None, Number | None] | None
+            The bounds for the delayed constant to create a new subclass.
+        weight : int | float
+            The weight for the delayed constant to create a new subclass.
+
+        See Also
+        --------
+        create_subclass : Class method to dynamically create new subclasses.
+        """
+        self.index = None
+        self.fitted_value = None
 
     @property
     def index(self) -> int | None:
@@ -2687,7 +2951,7 @@ class DelayedConstant(
         Number | None
             The fitted value of the delayed constant, or None if not set.
         """
-        return getattr(self, "_fitted_value", None)
+        return self._fitted_value
 
     @fitted_value.setter
     def fitted_value(self, value: Number | None) -> None:
@@ -2932,4 +3196,39 @@ class DelayedConstant(
         """
         if self.__class__ is other.__class__:
             return True
-        return False
+        if not isinstance(other, DelayedConstant):
+            return False
+        if self.initial_guess != other.initial_guess:
+            return False
+        if not self.bounds == other.bounds:
+            return False
+        return True
+
+    def __reduce__(
+        self,
+    ) -> (
+        tuple[type[Self], tuple[()]]
+        | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
+    ):
+        """
+        Serialize the :class:`DelayedConstant` instance for pickling. When in subprocess mode,
+        make sure to initialize the function units in the main process first for
+        :class:`DelayedConstant`'s - this will save time and memory.
+
+        Returns
+        -------
+        tuple[type[Self], tuple[()]] | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
+            A tuple containing the class type, the constructor arguments (and the state dictionary).
+        """
+        cls = self.__class__
+        if Config._multiprocessing:
+            return (cls, tuple())
+        state: dict[str, Any] = {
+            "_index": self._index,
+            "_fitted_value": self._fitted_value,
+        }
+        return (
+            cls,
+            (cls._prefix, cls.__name__, cls._initial_guess, cls._bounds),
+            state,
+        )

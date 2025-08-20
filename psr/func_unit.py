@@ -730,7 +730,8 @@ def get_delayed_constants(
         cls = DelayedConstant.get(prefix=prefix)
         if cls is None:
             raise KeyError(f"DelayedConstant of prefix '{prefix}' not found.")
-        if not issubclass(cls, DelayedConstant):
+        if cls is not DelayedConstant and not issubclass(cls, DelayedConstant):
+            print(cls, DelayedConstant, DelayedConstant.__subclasses__())
             raise TypeError(
                 f"Class '{cls.__name__}' is not a subclass of DelayedConstant."
             )

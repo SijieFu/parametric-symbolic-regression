@@ -50,6 +50,7 @@ class Tree(Generic[T]):
         idx: int = 0,
         parent: Self | None = None,
         children: Iterable[Self] | None = None,
+        link: bool = True,
     ) -> None:
         """
         Initializes a tree/subtree. When initializing a root tree, the parent should be None.
@@ -65,11 +66,11 @@ class Tree(Generic[T]):
             should have an index of 0.
         parent : Self | None
             The parent node of this node. If None, this node is the root of the tree.
-
-            > Note: `parent` is a weak reference to avoid circular references in memory.
         children : Iterable[Self] | None
             An iterable of child nodes/subtrees. If None, it is initialized as an empty list.
             If the list is empty, it indicates that this node is a leaf node.
+
+            **NOTE**: The child nodes will be automatically linked to this instance as their parent.
         """
         self.value = value
         self.idx = idx
@@ -381,7 +382,7 @@ class Tree(Generic[T]):
                 f"Child {child} is not in the list of children of node `{self.value}`."
             )
 
-        self.children.pop(idx)
+        del self.children[idx]
         if not validate:
             return
 
@@ -739,9 +740,7 @@ class Tree(Generic[T]):
         Self | None
             The parent node of this node, or None if this node is the root.
         """
-        if self._parent is None:
-            return None
-        return self._parent()  # resolve weak reference to parent
+        return self._parent
 
     @parent.setter
     def parent(self, value: Self | None) -> None:
@@ -755,7 +754,7 @@ class Tree(Generic[T]):
         value : Self | None
             The new parent node to set.
         """
-        self._parent = weakref.ref(value) if value is not None else None
+        self._parent = value
 
     @property
     def children(self) -> list[Self]:
@@ -774,7 +773,7 @@ class Tree(Generic[T]):
         """
         ## Property Setter
         Sets the child nodes of this node. If the value is None, the children is initialized as an
-        empty list.
+        empty list. The child nodes will be automatically linked to this instance as their parent.
 
         Parameters
         ----------
@@ -783,6 +782,8 @@ class Tree(Generic[T]):
 
         """
         self._children = list(value) if value is not None else []
+        for child in self._children:
+            child.parent = self
 
     @property
     def _n_nodes(self) -> int:
@@ -1421,3 +1422,81 @@ class Tree(Generic[T]):
             **nxdraw_kwargs,
         )
         return ax_
+
+    def __del__(self) -> None:
+        """
+        Destructor to remove the **entire subtree** rooted at this node. This is mostly to handle
+        circular references between a parent node and its children nodes.
+
+        **Warning**: The entire subtree rooted at this node will be removed. If this is not a root
+        tree (i.e., this subtree is a part of a larger tree), this may not affect the original
+        root tree and the subtree may still be referenced in the original root tree. In such cases,
+        use :func:`remove_child` or :func:`__delitem__` from the parent node/root tree.
+
+        See Also
+        --------
+        __delitem__ : Method to delete a child node at a specific index.
+        """
+        parent = getattr(self, "_parent", None)
+        if isinstance(parent, Tree):
+            try:
+                parent.children.remove(self)
+            except ValueError:
+                pass
+            self._parent = None
+
+        while self._children:
+            del self._children[0]
+
+    def __delitem__(
+        self,
+        idx: int,
+        /,
+        *,
+        is_relative: bool = True,
+        mode: Literal["local", "global"] = "local",
+    ) -> None:
+        """
+        Deletes a child node at the specified index.
+
+        Parameters
+        ----------
+        idx : int
+            The index of the child node to retrieve and delete.
+        is_relative : bool, default=True
+            - If True, the index is relative and does not depend on the stored index of the node
+            from `self.idx`.
+            - If False, the index is absolute and must match the stored index of the node from
+            `self.idx`.
+        mode : Literal["local", "global"], default="local"
+            The mode of indexing to use.
+            - "local": Search in the subtree rooted at this node.
+            - "global": Search in the entire tree, starting from the root.
+
+        See Also
+        --------
+        getitem : Method to retrieve a child node at a specific index.
+        __del__ : Destructor to remove the entire subtree rooted at this node.
+        """
+
+        node = self.getitem(idx, is_relative=is_relative, mode=mode)
+        parent = node.parent
+        if parent is None:
+            del node
+        else:
+            parent.remove_child(node)
+
+    def __reduce__(self) -> tuple[type[Self], tuple[Any, ...]]:
+        """
+        Serialize the :class:`Tree` instance for pickling. This will treat the current tree as a
+        root tree with no parent for serialization and deserialization.
+
+        Returns
+        -------
+        tuple[type[Self], tuple[()]]
+            A tuple containing the class type and the constructor arguments.
+        """
+        return (
+            self.__class__,
+            (self.value, self.idx, None, self.children or None),
+        )

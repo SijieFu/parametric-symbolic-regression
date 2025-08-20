@@ -1066,6 +1066,8 @@ class _ExpressionTrackerLite(TypedDict, total=True):
     parent_2: list[str | Number] | None
     parent_2_info: tuple[int | None, int | None] | None
 
+    use_registry: bool
+
 
 class _ExpressionTrackerHeavy(TypedDict, Generic[ArrayLikeT], total=True):
     """
@@ -1083,6 +1085,8 @@ class _ExpressionTrackerHeavy(TypedDict, Generic[ArrayLikeT], total=True):
     parent_1_info: tuple[int | None, int | None] | None
     parent_2: Expression[ArrayLikeT] | None
     parent_2_info: tuple[int | None, int | None] | None
+
+    use_registry: bool
 
 
 ExpressionLikeT: TypeAlias = list[str | Number] | Expression[ArrayLikeT]
@@ -1461,6 +1465,7 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int] | None], Generic[ArrayL
             "parent_1_info": self.parent_1_info,
             "parent_2": p_list[1],
             "parent_2_info": self.parent_2_info,
+            "use_registry": self.use_registry,
         }
 
     @classmethod
@@ -1529,10 +1534,26 @@ class ExpressionTracker(InstanceRegistry[tuple[int, int] | None], Generic[ArrayL
             )
         return cls(**new_data, **kwargs)
 
+    def __reduce__(self) -> tuple[Callable, tuple[_ExpressionTrackerLite]]:
+        """
+        Custom reduce method for pickling the :class:`ExpressionTracker` instance. The referenced
+        :class:`Expression` instances will be cast to a list of DFS-ordered function units to avoid
+        cross-referencing issues.
+
+        Returns
+        -------
+        tuple[Callable, tuple[_ExpressionTrackerLite]]
+            A tuple containing the callable to recreate the instance and its arguments.
+        """
+        return (
+            self.__class__.from_dict,
+            (self.to_dict(),),
+        )
+
 
 class ExpressionTrackerBuilder:
     """
-    A decorator for automatically generating :class:`ExpressionTracker` instances in the genetic
+    A **decorator** for automatically generating :class:`ExpressionTracker` instances in the genetic
     programming pipeline.
 
     When using the decorator, the function being decorated only needs to return the expression
@@ -2735,3 +2756,15 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
             tracker.update_random_state(random_state)
         tracker.update_how(how or ("crossover", mutation_method))
         return expression2, tracker
+
+    def __reduce__(self) -> str | tuple[Any, ...]:
+        return (
+            self.__class__,
+            (
+                self.psr_collection,
+                self.min_height,
+                self.max_height,
+                self.init_probs,
+                self._max_height_allowed,
+            ),
+        )

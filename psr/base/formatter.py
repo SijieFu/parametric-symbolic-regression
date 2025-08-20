@@ -116,3 +116,51 @@ class Formatter:
                 for arg, prule in zip(args, self.protection_rules)
             )
         )
+
+    def to_tuple(self) -> tuple[str, Sequence[bool], bool]:
+        """
+        Convert the formatter instance to a tuple representation.
+
+        Returns
+        -------
+        tuple[str, Sequence[bool], bool]
+            A tuple containing the template string, protection rules, and needs_protection flag.
+        """
+        return (self.template, self.protection_rules, self.needs_protection)
+
+    @classmethod
+    def from_tuple(cls, data: tuple[str, Sequence[bool], bool], /) -> Self:
+        """
+        Create a formatter instance from a tuple representation.
+
+        Parameters
+        ----------
+        data : tuple[str, Sequence[bool], bool]
+            A tuple containing the template string, protection rules, and needs_protection flag.
+
+        Returns
+        -------
+        Formatter
+            A new formatter instance.
+        """
+        template, protection_rules, needs_protection = data
+        return cls(
+            template=template,
+            protection_rules=protection_rules,
+            needs_protection=needs_protection,
+        )
+
+    def __reduce__(self) -> tuple[type[Self], tuple[str, Sequence[bool], bool]]:
+        """
+        Serialize the formatter instance for pickling.
+
+        Returns
+        -------
+        tuple[type[Self], tuple[str, Sequence[bool], bool]]
+            A tuple containing the class type and the tuple representation of the instance (the
+            `__init__` parameters).
+        """
+        return (
+            self.__class__,
+            self.to_tuple(),
+        )
