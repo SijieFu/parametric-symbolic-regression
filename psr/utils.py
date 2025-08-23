@@ -2,12 +2,15 @@
 utilities
 """
 
-from typing import Any, Literal, NoReturn, Sequence, overload
+from multiprocessing import cpu_count
+from typing import Any, Callable, Literal, NoReturn, Sequence, TypeVar, overload
 
 import numpy as np
 from numpy.typing import NDArray
 
 from .typing import ExpressionHow
+
+T = TypeVar("T")
 
 
 class noquote_str(str):
@@ -102,3 +105,46 @@ def get_normalized_weights(
 
     norm_w /= np.sum(norm_w)
     return norm_w
+
+
+def always(value: T) -> Callable[..., T]:
+    """
+    Return a function that always returns the given value.
+    """
+
+    def f(*args: Any, **kwargs: Any) -> T:
+        """
+        A function that always returns the given value.
+        """
+        return value
+
+    return f
+
+
+def compute_n_cpus(n_jobs: int | None = None) -> int:
+    """
+    Compute the number of CPUs to use for multiprocessing.
+
+    Parameters
+    ----------
+    n_jobs : int | None, default=None
+        The number of jobs to run in parallel.
+
+        - `None` or `0`: use just one CPU core.
+        - *negative*: `-1` (use all available CPUs), `-2` (use all available CPUs minus 1), etc.
+        - The *minimum* is 1 CPU core, and the *maximum* is the number of available CPUs.
+
+    Returns
+    -------
+    int
+        The integer number of CPUs to use.
+    """
+    n_max = cpu_count()
+
+    if n_jobs is None or n_jobs == 0:
+        return 1
+
+    if n_jobs < 0:
+        n_jobs = max(1, n_max + 1 + n_jobs)
+
+    return min(n_jobs, n_max)

@@ -13,7 +13,7 @@ class InvalidTreeError(Exception):
 
     """
 
-    def __init__(self, msg: str | None = None):
+    def __init__(self, msg: str | None = None) -> None:
         """
         Initializes the InvalidTreeError with a custom error message.
 

@@ -23,6 +23,7 @@ from typing import (
     Any,
     Callable,
     ClassVar,
+    Generator,
     Generic,
     Hashable,
     Iterable,
@@ -43,7 +44,7 @@ from numpy.typing import NDArray
 
 from .base import InstanceRegistry
 from .formatter import Formatter
-from ..config import Config
+from ..config import config
 from ..typing import ArrayLike, Number
 
 ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
@@ -483,7 +484,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         return self.forward(*args, X=X, C=C, **kwargs)
 
     @contextmanager
-    def mutate(self):
+    def mutate(self) -> Generator[Self, None, None]:
         """
         Context manager to allow temporary mutation of the instance.
         """
@@ -656,7 +657,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         """
         return True
 
-    def __str__(self):
+    def __str__(self) -> str:
         """
         String representation of the function unit.
         """
@@ -1046,11 +1047,11 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         Self
             The created or existing operation instance.
         """
-        if not singleton or not Config._allow_singleton:
+        if not singleton or not config._allow_singleton:
             return super().__new__(cls)
 
         if instance := cls.get_instance(name):
-            if no_warning or Config._multiprocessing:
+            if no_warning or config._multiprocessing:
                 pass
             elif (
                 any(x is not None for x in [arity, operation, formatter])
@@ -1121,7 +1122,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             created each time, which is not recommended in most cases.
 
             To suppress singleton mode while deserializing (loading a pickled :func:`Operation`
-            instance), use the context manager :method:`psr.config.Config.sandbox`. Otherwise, the
+            instance), use the context manager :method:`psr.config.config.sandbox`. Otherwise, the
             load may fail due to `name` conflicts.
         no_warning : bool, default=False
             Whether to suppress warnings about existing operation with the same name, in which case,
@@ -1520,7 +1521,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             A tuple containing the class type and the constructor arguments (and any additional
             state).
         """
-        if (sgl := self.is_singleton) and Config._multiprocessing:
+        if (sgl := self.is_singleton) and config._multiprocessing:
             return (self.__class__, (self._name,))
 
         return (
@@ -1580,11 +1581,11 @@ class Variable(
         Self
             The created or existing variable instance.
         """
-        if not singleton or not Config._allow_singleton:
+        if not singleton or not config._allow_singleton:
             return super().__new__(cls)
 
         if instance := cls.get_instance(index):
-            if no_warning or Config._multiprocessing:
+            if no_warning or config._multiprocessing:
                 pass
             elif (
                 any(x is not None for x in [prefix, name]) or weight != instance.weight
@@ -1636,7 +1637,7 @@ class Variable(
             each time the variable is instantiated, which is not recommended in most cases.
 
             To suppress singleton mode while deserializing (loading a pickled :func:`Operation`
-            instance), use the context manager :method:`psr.config.Config.sandbox`. Otherwise, the
+            instance), use the context manager :method:`psr.config.config.sandbox`. Otherwise, the
             load may fail due to `index` conflicts.
         no_warning : bool, default=False
             Whether to suppress warnings about existing variable with the same index, in which case,
@@ -1948,7 +1949,7 @@ class Variable(
         tuple[type[Self], tuple[Any, ...]] | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
             A tuple containing the class type, the constructor arguments (and the state dictionary).
         """
-        if (sgl := self.is_singleton) and Config._multiprocessing:
+        if (sgl := self.is_singleton) and config._multiprocessing:
             return (self.__class__, (self._index,))
         return (
             self.__class__,
@@ -1993,11 +1994,11 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         Self
             The created or existing constant instance.
         """
-        if not singleton or not Config._allow_singleton:
+        if not singleton or not config._allow_singleton:
             return super().__new__(cls)
 
         if instance := cls.get_instance(value):
-            if no_warning or Config._multiprocessing:
+            if no_warning or config._multiprocessing:
                 pass
             elif (
                 name is not None
@@ -2046,7 +2047,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             each time the constant is instantiated, which is not recommended in most cases.
 
             To suppress singleton mode while deserializing (loading a pickled :func:`Operation`
-            instance), use the context manager :method:`psr.config.Config.sandbox`. Otherwise, the
+            instance), use the context manager :method:`psr.config.config.sandbox`. Otherwise, the
             load may fail due to `value` conflicts.
         no_warning : bool, default=False
             Whether to suppress warnings about existing constant with the same value, in which case,
@@ -2382,7 +2383,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         tuple[type[Self], tuple[Any, ...]] | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
             A tuple containing the class type, the constructor arguments (and the state dictionary).
         """
-        if (sgl := self.is_singleton) and Config._multiprocessing:
+        if (sgl := self.is_singleton) and config._multiprocessing:
             return (self.__class__, (self._value,))
         return (
             self.__class__,
@@ -2615,7 +2616,7 @@ class DelayedConstant(
         the input parameters (similar to the :func:`create_subclass` method) and return an instance
         of it.
         """
-        if prefix is None or Config._multiprocessing:
+        if prefix is None or config._multiprocessing:
             return super().__new__(cls)
 
         # not in multiprocessing - the other parameters must be provided
@@ -2636,7 +2637,7 @@ class DelayedConstant(
         subclasses = [cls] + cls.__subclasses__()
         for subcls in subclasses:
             if initial_guess == subcls.initial_guess and bounds == subcls.bounds:
-                if not Config._allow_singleton:
+                if not config._allow_singleton:
                     # in sandbox mode - ignore prefix and class_name when match found
                     instance = subcls()
                     instance.class_name_ = class_name  # type: ignore
@@ -2653,7 +2654,7 @@ class DelayedConstant(
         prefix_keys = cls._prefix_dict.keys()
         subclass_names = set(subcls.__name__ for subcls in subclasses)
         conflict_found = prefix in prefix_keys or class_name in subclass_names
-        if conflict_found and Config._allow_singleton:
+        if conflict_found and config._allow_singleton:
             # not in sandbox mode
             raise ValueError(
                 f"Class/subclass with a same prefix or class name was already created."
@@ -2676,7 +2677,7 @@ class DelayedConstant(
             bounds=bounds,
             weight=weight,
         )()
-        if not Config._allow_singleton:
+        if not config._allow_singleton:
             instance.prefix_ = prefix_  # type: ignore
             instance.class_name_ = class_name_  # type: ignore
             instance.weight_ = weight  # type: ignore
@@ -2696,7 +2697,7 @@ class DelayedConstant(
         of it.
 
         **Note**: `prefix`, `class_name` and `weight` may be ignored or altered if in sandbox mode
-        (:func:`psr.config.Config.sandbox`), either when an existing (sub)class instance of
+        (:func:`psr.config.config.sandbox`), either when an existing (sub)class instance of
         :class:`DelayedConstant` is found with the same `initial_guess` and `bounds`, or when
         `prefix` or `class_name` conflicts with existing ones. In such cases, the original values
         will be stored in `prefix_`, `class_name_`, ..., properties of the returned **instance**.
@@ -3206,10 +3207,7 @@ class DelayedConstant(
 
     def __reduce__(
         self,
-    ) -> (
-        tuple[type[Self], tuple[()]]
-        | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
-    ):
+    ) -> tuple[type[Self], tuple[Any, ...], dict[str, Any]]:
         """
         Serialize the :class:`DelayedConstant` instance for pickling. When in subprocess mode,
         make sure to initialize the function units in the main process first for
@@ -3217,16 +3215,16 @@ class DelayedConstant(
 
         Returns
         -------
-        tuple[type[Self], tuple[()]] | tuple[type[Self], tuple[Any, ...], dict[str, Any]]
+        tuple[type[Self], tuple[Any, ...], dict[str, Any]]
             A tuple containing the class type, the constructor arguments (and the state dictionary).
         """
         cls = self.__class__
-        if Config._multiprocessing:
-            return (cls, tuple())
         state: dict[str, Any] = {
             "_index": self._index,
             "_fitted_value": self._fitted_value,
         }
+        if config._multiprocessing:
+            return (cls, tuple(), state)
         return (
             cls,
             (cls._prefix, cls.__name__, cls._initial_guess, cls._bounds),

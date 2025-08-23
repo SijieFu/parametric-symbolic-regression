@@ -2,7 +2,8 @@
 score functions and metrics
 """
 
-from typing import Any, Protocol, Sequence, TypeAlias, overload
+from functools import partial
+from typing import Any, Callable, Protocol, Sequence, TypeAlias, overload
 
 import numpy as np
 from numpy.typing import NDArray
@@ -13,12 +14,14 @@ from sklearn.metrics import (
     root_mean_squared_error,
 )
 
-from .typing import ScoringOptions
+from .config import config
+from .typing import BatchScoringOptions, ScoringOptions
 
 Number: TypeAlias = int | float | np.int_ | np.float64 | np.integer | np.floating
 NestedSequence: TypeAlias = Sequence[Number | Sequence["NestedSequence"]]
 ArrayLike: TypeAlias = NDArray[Any] | NestedSequence
 ArrayOrNumber: TypeAlias = ArrayLike | Number
+BatchScorerFunc: TypeAlias = Callable[[ArrayLike, *tuple[Any, ...]], float | ArrayLike]
 
 
 class ScoreFunction(Protocol):
@@ -108,7 +111,6 @@ class Scorer:
         self,
         y_true: ArrayOrNumber,
         y_pred: ArrayOrNumber,
-        *,
         sample_weight: ArrayLike | None = None,
     ) -> float:
         """
@@ -120,7 +122,7 @@ class Scorer:
             The true values.
         y_pred : ArrayOrNumber
             The predicted values.
-        sample_weight : ArrayLike | None, default=None (keyword-only)
+        sample_weight : ArrayLike | None, default=None
             Sample weights for the scoring function.
 
         Returns
@@ -128,10 +130,11 @@ class Scorer:
         float
             The computed score.
         """
-        try:
-            score = self.score_func(y_true, y_pred, sample_weight=sample_weight)
-        except:
-            score = float("nan")
+        with np.errstate(**config.np_errstate):
+            try:
+                score = self.score_func(y_true, y_pred, sample_weight=sample_weight)
+            except:
+                score = float("nan")
 
         score = float(np.clip(score, self.low, self.high))
         if np.isnan(score):
@@ -211,3 +214,44 @@ def set_scorer(
         )
 
     scorers[scoring] = scorer
+
+
+def get_batch_scorer(batch_scoring: BatchScoringOptions = "median") -> BatchScorerFunc:
+    """
+    Get a batch scoring function by name.
+
+    Parameters
+    ----------
+    batch_scoring : Literal["mean", "median", "max", "min"] | float, default="median"
+        The name of the batch scoring function to retrieve. The name is case-insensitive.
+        If a float is provided, it will be used as a quantile (between 0 and 1).
+
+    Returns
+    -------
+    Callable[[Sequence[float]], float]
+        The requested batch scoring function.
+
+    Raises
+    ------
+    ValueError
+        If the provided `batch_scoring` is not recognized.
+    """
+    if isinstance(batch_scoring, str):
+        match batch_scoring.lower():
+            case "mean":
+                return np.mean  # type: ignore
+            case "median":
+                return np.median  # type: ignore
+            case "max":
+                return np.max  # type: ignore
+            case "min":
+                return np.min  # type: ignore
+            case _:
+                raise ValueError(f"Unknown batch scoring method: {batch_scoring!r}")
+
+    if isinstance(batch_scoring, (int, float)):
+        if not (0 <= batch_scoring <= 1):
+            raise ValueError("Quantile must be between 0 and 1.")
+        return partial(np.quantile, q=batch_scoring)  # type: ignore
+
+    raise ValueError(f"Invalid batch scoring method: {batch_scoring!r}")

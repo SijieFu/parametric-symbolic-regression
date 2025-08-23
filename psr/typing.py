@@ -100,6 +100,8 @@ PSRCollectionOptions: TypeAlias = Literal[
 
 # expression generation techniques that require zero/one/two parent(s)
 ExpressionInitOptions: TypeAlias = Literal["random", "balanced", "full"]
+ExpressionEvolOptions: TypeAlias = Literal["crossover", "mutation", "reproduction"]
+ExpressionMutaOptions: TypeAlias = Literal["subtree", "hoist", "point"]
 ExpressionHow_0: TypeAlias = Literal[
     "seed", "init-random", "init-balanced", "init-full"
 ]
@@ -119,3 +121,4 @@ ExpressionHow: TypeAlias = (
 
 # scoring options
 ScoringOptions: TypeAlias = Literal["mae", "mse", "rmse", "r2"]
+BatchScoringOptions: TypeAlias = Literal["mean", "median", "max", "min"] | float

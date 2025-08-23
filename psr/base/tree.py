@@ -50,7 +50,7 @@ class Tree(Generic[T]):
         idx: int = 0,
         parent: Self | None = None,
         children: Iterable[Self] | None = None,
-        link: bool = True,
+        reindex: bool = False,
     ) -> None:
         """
         Initializes a tree/subtree. When initializing a root tree, the parent should be None.
@@ -71,11 +71,15 @@ class Tree(Generic[T]):
             If the list is empty, it indicates that this node is a leaf node.
 
             **NOTE**: The child nodes will be automatically linked to this instance as their parent.
+        reindex : bool = False
+
         """
         self.value = value
         self.idx = idx
         self.parent = parent
         self.children = children
+        if reindex:
+            self.reindex()
 
     def validate(self, check_structure: bool = True, from_root: bool = True) -> None:
         """
@@ -339,7 +343,7 @@ class Tree(Generic[T]):
             )
         self.reindex()
 
-    def remove_child(self, child: Self | int, validate: bool = False):
+    def remove_child(self, child: Self | int, validate: bool = False) -> None:
         """
         Removes a child/subtree from this node.
 
@@ -1439,10 +1443,9 @@ class Tree(Generic[T]):
         """
         parent = getattr(self, "_parent", None)
         if isinstance(parent, Tree):
-            try:
-                parent.children.remove(self)
-            except ValueError:
-                pass
+            parent._children = [
+                child for child in parent._children if child is not self
+            ]
             self._parent = None
 
         while self._children:
@@ -1498,5 +1501,5 @@ class Tree(Generic[T]):
         """
         return (
             self.__class__,
-            (self.value, self.idx, None, self.children or None),
+            (self.value, self.idx, None, self.children or None, False),
         )

@@ -5,12 +5,14 @@ from typing import (
     Generic,
     Hashable,
     Literal,
+    MutableMapping,
     Optional,
     Self,
     TypeVar,
     final,
     overload,
 )
+from weakref import WeakValueDictionary
 
 
 class _Missing:
@@ -19,7 +21,7 @@ class _Missing:
     """
 
     @final
-    def __bool__(self):
+    def __bool__(self) -> bool:
         return False
 
 
@@ -43,8 +45,20 @@ class InstanceRegistry(Generic[HashableT], ABC):
     key : Hashable, `instance-level`
         The key to identify the instance within the registry.
 
-    Methods
-    -------
+    Subclassing
+    -----------
+    This class is designed to be subclassed. When creating a subclass, you must override the `key`
+    property to provide a unique identifier for each instance. The `key` should be hashable and try
+    not to use `None` as a key.
+
+    Additionally, you can provide a `weakref` argument when creating a subclass. Use:
+
+    - `weakref=True` to use a `WeakValueDictionary` for the instance registry.
+    - `weakref=False` to use a regular dictionary for the instance registry.
+    - `weakref=None` to use the default behavior from the class body definition of `_instances`.
+
+    See Also
+    --------
     get_all_instances : class method to get all instances in the registry.
     get_instance : class method to get an instance by key.
     has_instance : class method to check if a key/instance exists in the registry.
@@ -53,16 +67,29 @@ class InstanceRegistry(Generic[HashableT], ABC):
     remove_all_instances : class method to remove all instances from the registry.
     rename_instance : class method to rename an instance in the registry.
     sync_registry : class method to synchronize the keys in the registry with the instances.
-    __del__ : instance destructor that will attempt to remove the instance from the registry first.
     """
 
-    _instances: dict[HashableT, Self] = {}
+    _instances: MutableMapping[HashableT, Self] = {}
 
-    def __init_subclass__(cls, **kwargs: Any) -> None:
+    def __init_subclass__(cls, weakref: bool | None = None, **kwargs: Any) -> None:
         """
         subclassing hook to create a new instance registry (`dict`) for each subclass.
+
+        Parameters
+        ----------
+        weakref : bool | None
+            Whether to use a weak reference dictionary for the instance registry.
+
+            - `None`: Use the default behavior from the class body definition of `_instances`.
+            - `True`: Use a `WeakValueDictionary` for the instance registry.
+            - `False`: Use a regular dictionary for the instance registry.
         """
-        cls._instances = {}
+        if weakref is None:
+            cls._instances = type(cls._instances)()
+        elif weakref:
+            cls._instances = WeakValueDictionary()
+        else:
+            cls._instances = {}
         super().__init_subclass__(**kwargs)
 
     @property
@@ -91,7 +118,9 @@ class InstanceRegistry(Generic[HashableT], ABC):
         raise NotImplementedError
 
     @classmethod
-    def get_all_instances(cls) -> dict[HashableT, Self]:
+    def get_all_instances(
+        cls,
+    ) -> MutableMapping[HashableT, Self]:
         """
         Get all instances in the registry.
 
@@ -100,7 +129,7 @@ class InstanceRegistry(Generic[HashableT], ABC):
 
         Returns
         -------
-        dict[HashableT, Self]
+        MutableMapping[HashableT, Self]
             A dictionary containing all instances in the registry, where the values are the
             instances themselves.
         """
@@ -328,19 +357,42 @@ class InstanceRegistry(Generic[HashableT], ABC):
                 )
             set_.add(k)
 
-        cls._instances = {v.key: v for v in cls._instances.values()}
+        _instances = type(cls._instances)()
+        for val in cls._instances.values():
+            _instances[val.key] = val
+        cls._instances = _instances
 
-    def __del__(self) -> None:
+    def register(self, overwrite: bool = False) -> None:
         """
-        Destructor for the instance. This method is called when the instance is deleted. It removes
-        the instance from the class-level instance registry (`dict`) first before the instance is
-        actually destroyed.
+        Register the current instance in the class-level instance registry (`dict`).
 
-        See Also
-        --------
-        key : the key for the function unit instance.
+        This method will add the instance to the registry, allowing it to be retrieved later using
+        it key.
+
+        Parameters
+        ----------
+        overwrite : bool, default=False
+            Whether to overwrite an existing instance with the same key.
+
+        Raises
+        ------
+        ValueError
+            If a different instance with the same key already exists in the registry.
         """
-        try:
-            self.__class__.remove_instance(self.key, self, error="ignore")
-        except AttributeError:
-            pass
+        self.__class__.add_instance(self.key, self, overwrite=overwrite)
+
+
+class WeakInstanceRegistry(InstanceRegistry[HashableT], weakref=True):
+    """
+    :class:`InstanceRegistry` that uses weak references to store instances. When the reference count
+    for an instance drops to zero, the instance will be automatically removed from the registry.
+    """
+
+    _instances = WeakValueDictionary()
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """
+        subclassing hook to create a new instance registry (`dict`) for each subclass.
+        """
+        cls._instances = WeakValueDictionary()
+        super().__init_subclass__(**kwargs)

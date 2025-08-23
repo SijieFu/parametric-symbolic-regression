@@ -1,9 +1,11 @@
+from multiprocessing import Pool, cpu_count
 import warnings
 
 import numpy as np
 from numpy.typing import NDArray
 
 from psr import Expression
+from psr.config import config
 from psr.expression import ExpressionBuilder, ExpressionTracker
 
 from tests.test_utils import Add, Sub, Mul, X1, X2, C1, One
@@ -51,8 +53,6 @@ def test_expression_basics():
         warnings.simplefilter("ignore", category=DeprecationWarning)
         add1.visualize()
 
-    print("All tests passed!")
-
 
 def test_expression_import_export():
 
@@ -80,65 +80,61 @@ def test_expression_import_export():
     ), "Imported expression should be equal but not the same object"
 
 
-def test_expression_genetic_operations():
-
+def expression_evolution(random_state: int = 42):
     min_height, max_height = 0, 4
     builder = ExpressionBuilder(min_height=min_height, max_height=max_height)
     builder.psr_collection.variables.express_add(5)
 
-    expression_1, tracker_1 = builder.init("full", random_state=42, return_tracker=True)
+    tracker_1 = builder.init("full", random_state=random_state, return_tracker=True)
+    expression_1 = tracker_1.to_expression()
     assert (
         expression_1.height == max_height
     ), f"Expected height {max_height}, got {expression_1.height}"
     assert tracker_1.how == "init-full", "Expected init method 'init-full'"
 
-    expression_2, tracker_2 = builder.init(
-        "balanced", random_state=42, return_tracker=True
-    )
+    tracker_2 = builder.init("balanced", random_state=random_state, return_tracker=True)
+    expression_2 = tracker_2.to_expression()
     assert (
         expression_2.height == max_height
     ), f"Expected height {max_height}, got {expression_2.height}"
     assert tracker_2.how == "init-balanced", "Expected init method 'init-balanced'"
 
-    expression_3, tracker_3 = builder.init("full", random_state=42, return_tracker=True)
+    tracker_3 = builder.init("full", random_state=random_state, return_tracker=True)
+    expression_3 = tracker_3.to_expression()
     assert (
         expression_1 == expression_3
     ), "Expected the same expression from init with same random state"
 
-    expression_4, tracker_4 = builder.crossover(
-        expression_1,
-        expression_2,
-        enforce_height=True,
-        random_state=42,
-        return_tracker=True,
+    tracker_4 = builder.crossover(
+        expression_1, expression_2, random_state=random_state, return_tracker=True
     )
+    expression_4 = tracker_4.to_expression()
     assert (
         min_height <= expression_4.height <= max_height
     ), f"Expected height between {min_height} and {max_height}, got {expression_4.height}"
     assert tracker_4.how == "crossover", "Expected crossover method"
 
-    expression_5, tracker_5 = builder.mutation_subtree(
-        expression_1,
-        random_state=42,
-        enforce_height=True,
-        return_tracker=True,
-        how="test",
+    tracker_5 = builder.mutation_subtree(
+        expression_1, random_state=random_state, return_tracker=True, how="test"
     )
+    expression_5 = tracker_5.to_expression()
     assert (
         min_height <= expression_5.height <= max_height
     ), f"Expected height between {min_height} and {max_height}, got {expression_5.height}"
     assert tracker_5.how == "test", "Expected mutation method 'test'"
 
-    expression_6, tracker_6 = builder.mutation_hoist(
-        expression_1, random_state=42, enforce_height=True, return_tracker=True
+    tracker_6 = builder.mutation_hoist(
+        expression_1, random_state=random_state, return_tracker=True
     )
+    expression_6 = tracker_6.to_expression()
     assert (
         tracker_6.how == "mutation-hoist"
     ), "Expected mutation method 'mutation-hoist'"
 
-    expression_7, tracker_7 = builder.mutation_point(
-        expression_1, random_state=42, enforce_height=True, return_tracker=True
+    tracker_7 = builder.mutation_point(
+        expression_1, random_state=random_state, return_tracker=True
     )
+    expression_7 = tracker_7.to_expression()
     assert (
         min_height <= expression_7.height <= max_height
     ), f"Expected height between {min_height} and {max_height}, got {expression_7.height}"
@@ -146,14 +142,14 @@ def test_expression_genetic_operations():
         tracker_7.how == "mutation-point"
     ), "Expected mutation method 'mutation-point'"
 
-    expression_8, tracker_8 = builder.crossover_mutation(
+    tracker_8 = builder.crossover_mutation(
         expression_1,
         expression_2,
         "point",
-        enforce_height=True,
-        random_state=42,
+        random_state=random_state,
         return_tracker=True,
     )
+    expression_8 = tracker_8.to_expression()
     assert (
         min_height <= expression_8.height <= max_height
     ), f"Expected height between {min_height} and {max_height}, got {expression_8.height}"
@@ -162,8 +158,52 @@ def test_expression_genetic_operations():
         "mutation-point",
     ), "Expected tracker method ('crossover', 'mutation-point')"
 
+    tracker_9 = builder.crossover_mutation(
+        expression_1,
+        expression_2,
+        random_state=random_state,
+        return_tracker=True,
+    )
+    expression_9 = tracker_9.to_expression()
+    assert (
+        min_height <= expression_9.height <= max_height
+    ), f"Expected height between {min_height} and {max_height}, got {expression_9.height}"
+    assert (
+        isinstance(tracker_9.how, tuple)
+        and tracker_9.how[0] == "crossover"
+        and tracker_9.how[1].startswith("mutation-")
+    ), "Expected tracker method ('crossover', 'mutation-***')"
+
+    tracker_10 = builder.build_once()
+    assert isinstance(tracker_10.how, str) and tracker_10.how.startswith(
+        "init-"
+    ), "Expected tracker method to start with 'init-'"
+
+    tracker_11 = builder.build_once(src=[expression_1, tracker_7, expression_9])
+    assert not (
+        isinstance(tracker_11.how, str) and tracker_11.how.startswith("init-")
+    ), "Expected tracker method to be non-init"
+
+    return tracker_11
+
+
+def test_expression_evolution(random_state: int = 42):
+    expression_evolution(random_state=random_state)
+
+
+def test_expression_evolution_parallel():
+
+    min_height, max_height = 0, 4
+    builder = ExpressionBuilder(min_height=min_height, max_height=max_height)
+    builder.psr_collection.variables.express_add(5)
+
+    random_states = [42, 3417]
+    with config.multiprocessing(), Pool(processes=min(2, cpu_count())) as pool:
+        results = pool.map(test_expression_evolution, random_states)
+
 
 if __name__ == "__main__":
     test_expression_basics()
     test_expression_import_export()
-    test_expression_genetic_operations()
+    test_expression_evolution()
+    test_expression_evolution_parallel()

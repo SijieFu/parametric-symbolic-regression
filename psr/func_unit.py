@@ -129,7 +129,7 @@ def pow_(
     NDArray | float
         The element-wise result of raising the first argument to the power of the second.
     """
-    return a**b
+    return np.pow(a, b)
 
 
 def neg_(a: NDArray[Any] | float, *args: NDArray[Any] | float) -> NDArray[Any] | float:

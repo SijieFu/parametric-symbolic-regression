@@ -18,6 +18,7 @@ from typing import (
     Sequence,
     TypeVar,
     cast,
+    final,
     overload,
 )
 import warnings
@@ -42,10 +43,22 @@ from .typing import (
 )
 from .utils import noquote_str
 
+
+class _Missing:
+    """
+    Marker class for missing values.
+    """
+
+    @final
+    def __bool__(self) -> bool:
+        return False
+
+
 KeyT = TypeVar("KeyT", bound=Hashable)
 ValueT = TypeVar("ValueT")
 FuncUnitT = TypeVar("FuncUnitT", bound=FuncUnit)
 T = TypeVar("T")
+_missing = _Missing()
 
 ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
 FuncUnitTypes = (
@@ -54,22 +67,6 @@ FuncUnitTypes = (
     | Constant[ArrayLikeT]
     | DelayedConstant[ArrayLikeT]
 )
-
-
-def _check_positional_default(func):
-    obj = object()
-
-    @wraps(func)
-    def wrapper(self, key, default=obj, /, **kwargs):
-        try:
-            return func(self, key, default, **kwargs)
-        except (KeyError, IndexError) as e:
-            if default is obj:
-                # no positional argument for default
-                raise e
-            return default
-
-    return wrapper
 
 
 class Collection(Generic[KeyT, ValueT]):
@@ -151,7 +148,6 @@ class Collection(Generic[KeyT, ValueT]):
         keys: Sequence[KeyT] | None = None,
         values: Sequence[ValueT] | None = None,
         /,
-        *,
         weights: Sequence[float] | None = None,
         empty: bool = True,
     ) -> None:
@@ -446,7 +442,7 @@ class Collection(Generic[KeyT, ValueT]):
         if error == "raise":
             raise ValueError(msg)
         elif error == "warn":
-            warnings.warn(msg, UserWarning)
+            warnings.warn(msg)
 
     def items(self) -> Generator[tuple[KeyT, ValueT, np.float64], None, None]:
         """
@@ -701,11 +697,10 @@ class Collection(Generic[KeyT, ValueT]):
         error: Literal["raise", "warn", "ignore"] = "warn",
     ) -> tuple[KeyT, ValueT, np.float64] | T: ...
 
-    @_check_positional_default
     def pop(
         self,
         key: KeyT | int,
-        default: T = object(),
+        default: T = _missing,
         /,
         *,
         error: Literal["raise", "warn", "ignore"] = "warn",
@@ -747,6 +742,8 @@ class Collection(Generic[KeyT, ValueT]):
             idx = self.index(key)
         except KeyError as e:
             if not isinstance(key, int):
+                if default is not _missing:
+                    return default
                 raise e
             idx = key
 
@@ -798,12 +795,7 @@ class Collection(Generic[KeyT, ValueT]):
         self.check(error=error)
         return key, value, weight
 
-    @overload
-    def clear(self, error: Literal["raise"]) -> NoReturn: ...
-    @overload
-    def clear(self, error: Literal["warn", "ignore"] = "warn") -> None: ...
-
-    def clear(self, error: Literal["raise", "warn", "ignore"] = "warn") -> None:
+    def clear(self, error: Literal["warn", "ignore"] = "warn") -> None:
         """
         Clear all items in the collection. `dict-like`
 
@@ -816,8 +808,7 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
-            - If the collection is immutable.
-            - If `error` is "raise" because of the empty collection after clearing.
+            If the collection is immutable.
         UserWarning
             If `error` is "warn" because of the empty collection after clearing.
         """
@@ -827,7 +818,9 @@ class Collection(Generic[KeyT, ValueT]):
         self._keys.clear()
         self._values.clear()
         self._weights = np.empty((0,), dtype=np.float64)
-        self.check(error=error)
+
+        if error == "warn":
+            warnings.warn("Collection is empty after clearing.")
 
     def update(
         self, new_col: Self, /, *, error: Literal["raise", "warn", "ignore"] = "warn"
@@ -853,7 +846,7 @@ class Collection(Generic[KeyT, ValueT]):
         self.check(error=error)
 
     @contextmanager
-    def mutate(self):
+    def mutate(self) -> Generator[Self, None, None]:
         """
         Context manager to allow temporary mutation of the instance.
         """
@@ -865,14 +858,20 @@ class Collection(Generic[KeyT, ValueT]):
             del self._immutable
 
     @overload
-    def __getitem__(self, index: KeyT | int) -> tuple[KeyT, ValueT, np.float64]: ...
+    def __getitem__(
+        self, index: KeyT | int | slice, /, *, key_only: Literal[True]
+    ) -> tuple[KeyT, ValueT, np.float64]: ...
     @overload
     def __getitem__(
-        self, index: slice
+        self, index: KeyT | int, /, *, key_only: bool = False
+    ) -> tuple[KeyT, ValueT, np.float64]: ...
+    @overload
+    def __getitem__(
+        self, index: slice, /, *, key_only: bool = False
     ) -> tuple[list[KeyT], list[ValueT], NDArray[np.float64]]: ...
 
     def __getitem__(
-        self, index: KeyT | int | slice
+        self, index: KeyT | int | slice, /, *, key_only: bool = False
     ) -> (
         tuple[KeyT, ValueT, np.float64]
         | tuple[list[KeyT], list[ValueT], NDArray[np.float64]]
@@ -888,6 +887,8 @@ class Collection(Generic[KeyT, ValueT]):
         index : KeyT | int | slice
             A key, an index, or a slice to select item(s) from the collection. The match order is
             key value, index, and slice, whichever can be parsed correctly first.
+        key_only : bool, default=False
+            If True, the `index` parameter can only be seen as a key, and not as an index or slice.
 
         Returns
         -------
@@ -908,8 +909,9 @@ class Collection(Generic[KeyT, ValueT]):
 
         try:
             index = self.index(index)
-        except KeyError:
-            pass
+        except KeyError as e:
+            if key_only:
+                raise e
 
         if isinstance(index, int):
             return self._keys[index], self._values[index], self._weights[index]
@@ -977,6 +979,7 @@ class Collection(Generic[KeyT, ValueT]):
         self,
         index: KeyT | int | slice,
         *,
+        key_only: bool = False,
         error: Literal["raise", "warn", "ignore"] = "warn",
     ) -> None:
         """
@@ -988,6 +991,8 @@ class Collection(Generic[KeyT, ValueT]):
         index : KeyT | int | slice
             A key, an index, or a slice to select item(s) from the collection for deletion. The
             match order is key value, index, and slice, whichever can be parsed correctly first.
+        key_only : bool, default=False
+            If True, the `index` parameter can only be seen as a key, and not as an index or slice.
         error : Literal["raise", "warn", "ignore"], default="warn"
             The error handling strategy to use to check the collection **after** a successful delete
             operation.
@@ -1006,8 +1011,9 @@ class Collection(Generic[KeyT, ValueT]):
 
         try:
             index = self.index(index)
-        except KeyError:
-            pass
+        except KeyError as e:
+            if key_only:
+                raise e
 
         if isinstance(index, int):
             del self._keys[index]
@@ -1123,9 +1129,9 @@ class Collection(Generic[KeyT, ValueT]):
 
         if isinstance(other, list):
             for key in other:
-                self.__delitem__(key, error="ignore")
+                self.__delitem__(key, key_only=True, error="ignore")
         else:
-            self.__delitem__(other, error="ignore")
+            self.__delitem__(other, key_only=True, error="ignore")
         self.check(error=error)
         return self
 
@@ -1553,6 +1559,34 @@ class VariableCollection(
         vars = cast(Variable[ArrayLikeT] | list[Variable[ArrayLikeT]], vars)
         return self.add(vars)
 
+    def cap(self, n_features: int, /) -> Self:
+        """
+        Regulate the variables in the collection such that it only contains
+        :class:`psr.func_unit.Variable` instances with indices from `0` to `<n_features> - 1`.
+
+        This is used in :func:`psr.psr.ParametricSR.fit` to set the variables available for fitting.
+
+        Parameters
+        ----------
+        n_features : int
+            The number of features to keep in the collection. This should be the number of features
+            to expect in the input data `X`.
+
+        Returns
+        -------
+        Self
+            The updated collection.
+
+        Raises
+        ------
+        ValueError
+            If the number of features is invalid.
+        """
+        if n_features <= 0:
+            raise ValueError("Invalid number of features.")
+        self.clear("ignore")
+        return self.express_add(n_features)
+
 
 class ConstantCollection(
     FuncUnitCollection[Number, Constant[ArrayLikeT]],
@@ -1701,7 +1735,8 @@ class PSRCollection(
         variables: Collection[int, Variable[ArrayLikeT]] | None = None,
         constants: Collection[Number, Constant[ArrayLikeT]] | None = None,
         delayed_constants: Collection[str, DelayedConstant[ArrayLikeT]] | None = None,
-        weights: Sequence[float] | None = (1.0, 1.0, 1.0, 0.5),
+        weights: Sequence[float] | None = (1.0, 1.0, 1.0, 0.75),
+        arity_sep: int = 1,
     ) -> None:
         """
         Initialize the PSRCollection with operations, variables, constants, and delayed constants.
@@ -1730,6 +1765,10 @@ class PSRCollection(
         weights : Sequence[float] | None, default=(1.0, 1.0, 1.0, 0.5)
             The relative weights of each collection (default to uniform weights but with lower
             weight for delayed constants).
+        arity_sep : int, default=1
+            The index separating function units with positive arity from those with zero arity.
+            For example, in the collection, there are [Operation, Variables, Constant,
+            DelayedConstant]; only `Operation` has positive arity, hence the separator index of `1`.
         """
         keys: list[PSRCollectionOptions] = [
             "operations",
@@ -1750,7 +1789,7 @@ class PSRCollection(
         values = [operations, variables, constants, delayed_constants]
 
         super().__init__(keys, values, weights=weights, empty=False)
-        self.arity_sep = 1
+        self.arity_sep = arity_sep
 
     @property
     def arity_sep(self) -> int:
@@ -2093,6 +2132,17 @@ class PSRCollection(
             replace=replace,
             copy=copy,
         )
+
+    def __reduce__(self) -> tuple[type[Self], tuple[Any, ...]]:
+        """
+        Serialize the object for pickling.
+
+        Returns
+        -------
+        tuple[type[Self], tuple[Any, ...]]
+            The class and the serialized data.
+        """
+        return (self.__class__, (*self.values, self.weights.tolist(), self.arity_sep))
 
 
 # default global PSR collection
