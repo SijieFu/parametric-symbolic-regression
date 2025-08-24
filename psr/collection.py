@@ -2143,7 +2143,3 @@ class PSRCollection(
             The class and the serialized data.
         """
         return (self.__class__, (*self.values, self.weights.tolist(), self.arity_sep))
-
-
-# default global PSR collection
-psr_collection: PSRCollection = PSRCollection()

@@ -42,10 +42,10 @@ import warnings
 import numpy as np
 from numpy.typing import NDArray
 
-from .base import InstanceRegistry
-from .formatter import Formatter
 from ..config import config
 from ..typing import ArrayLike, Number
+from .base import InstanceRegistry
+from .formatter import Formatter
 
 ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
 HashableT = TypeVar("HashableT", bound=Hashable)
@@ -834,16 +834,24 @@ class IndexedFuncUnit(ABC):
                 "and not end with a digit."
             )
 
-        if (val := cls._prefix_dict.get(prefix)) is not None:
-            raise ValueError(
-                f"Prefix {prefix!r} has been claimed by another class ({val.__name__!r}). "
-                f"Claimed prefixes: {', '.join(cls.get_prefix_list())}."
-            )
+        if (existing_cls := cls._prefix_dict.get(prefix)) is not None:
+            if existing_cls is cls:
+                return
+            if not config.inplace_update_:
+                raise ValueError(
+                    f"Prefix {prefix!r} is used by another class ({existing_cls.__name__!r}). "
+                    f"Claimed prefixes: {', '.join(cls.get_prefix_list())}."
+                )
 
         cls._prefix = prefix
         cls._prefix_dict = IndexedFuncUnit._prefix_dict
         cls._prefix_dict[prefix] = cls
         super().__init_subclass__(**kwargs)
+
+        if existing_cls is not None and config.inplace_update_:
+            for key, val in cls.__dict__.items():
+                if key not in ("__dict__", "__weakref__", "__module__", "__doc__"):
+                    setattr(existing_cls, key, val)
 
     @property
     def prefix(self) -> str:
@@ -1047,11 +1055,11 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         Self
             The created or existing operation instance.
         """
-        if not singleton or not config._allow_singleton:
+        if not singleton or not config.allow_singleton_:
             return super().__new__(cls)
 
         if instance := cls.get_instance(name):
-            if no_warning or config._multiprocessing:
+            if no_warning or config.multiprocessing_ or config.inplace_update_:
                 pass
             elif (
                 any(x is not None for x in [arity, operation, formatter])
@@ -1142,8 +1150,8 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             - If the operation does not have at least `arity` arguments.
             - If the operation is not serializable using `pickle`.
         """
-        if hasattr(self, "_name"):
-            # the instance was initialized before
+        if hasattr(self, "_name") and not config.inplace_update_:
+            # the instance was initialized before and inplace update is requested
             return
 
         if arity is None:
@@ -1581,11 +1589,11 @@ class Variable(
         Self
             The created or existing variable instance.
         """
-        if not singleton or not config._allow_singleton:
+        if not singleton or not config.allow_singleton_:
             return super().__new__(cls)
 
         if instance := cls.get_instance(index):
-            if no_warning or config._multiprocessing:
+            if no_warning or config.multiprocessing_ or config.inplace_update_:
                 pass
             elif (
                 any(x is not None for x in [prefix, name]) or weight != instance.weight
@@ -1647,8 +1655,8 @@ class Variable(
             purposes in the genetic programming process for symbolic regression.  Should be
             non-negative.
         """
-        if hasattr(self, "_index"):
-            # the instance was initialized before
+        if hasattr(self, "_index") and not config.inplace_update_:
+            # the instance was initialized before and inplace update is requested
             return
 
         try:
@@ -1994,11 +2002,11 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         Self
             The created or existing constant instance.
         """
-        if not singleton or not config._allow_singleton:
+        if not singleton or not config.allow_singleton_:
             return super().__new__(cls)
 
         if instance := cls.get_instance(value):
-            if no_warning or config._multiprocessing:
+            if no_warning or config.multiprocessing_ or config.inplace_update_:
                 pass
             elif (
                 name is not None
@@ -2057,8 +2065,8 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             purposes in the genetic programming process for symbolic regression. Should be
             non-negative.
         """
-        if hasattr(self, "_value"):
-            # the instance was initialized before
+        if hasattr(self, "_value") and not config.inplace_update_:
+            # the instance was initialized before and inplace update is requested
             return
 
         try:
@@ -2464,16 +2472,16 @@ class DelayedConstant(
     """
 
     _prefix: str = "C"
-    _initial_guess: float = 0.0
-    _bounds: tuple[float | None, float | None] = (None, None)
-    _weight: int | float = 1.0
+    _initial_guess: Number = 0.0
+    _bounds: tuple[Number | None, Number | None] = (None, None)
+    _weight: Number = 1.0
 
     def __init_subclass__(
         cls,
         prefix: str = "C",
         initial_guess: Number = 0.0,
         bounds: tuple[Number | None, Number | None] = (None, None),
-        weight: int | float = 1.0,
+        weight: Number = 1.0,
         **kwargs: Any,
     ) -> None:
         """
@@ -2493,23 +2501,27 @@ class DelayedConstant(
             The initial guess value for the delayed constant. Must be a finite number.
         bounds : tuple[Number | None, Number | None], default=(None, None)
             The lower and upper bounds for the delayed constant.
-        weight : int | float, default=1.0
+        weight : Number, default=1.0
             The weight of the delayed constant. Should be non-negative.
 
         See Also
         --------
         create_subclass : Class method to dynamically create a new subclass of DelayedConstant.
         """
+        low, high = bounds
+        if low is not None and high is not None and np.isclose(low, high):
+            raise ValueError(
+                "Invalid bounds: lower bound must be smaller than upper bound."
+            )
+        if low is not None and initial_guess < low:
+            raise ValueError("Invalid initial guess: must be greater than lower bound.")
+        if high is not None and initial_guess > high:
+            raise ValueError("Invalid initial guess: must be smaller than upper bound.")
+        cls._bounds = (low, high)
+
         if not np.isfinite(initial_guess):
             raise ValueError("Invalid initial guess: must be a finite number.")
-        cls._initial_guess = initial_guess
-
-        low, high = bounds
-        if low is not None and high is not None and low >= high:
-            raise ValueError(
-                "Invalid bounds: lower bound must be less than upper bound."
-            )
-        cls._bounds = (low, high)
+        cls._initial_guess = np.clip(initial_guess, low, high).item()
 
         if weight < 0:
             raise ValueError("Weight must be a non-negative number.")
@@ -2517,21 +2529,33 @@ class DelayedConstant(
 
         # check if there is any `DelayedConstant` with the same initial guess and bounds
         for sub in IndexedFuncUnit._prefix_dict.values():
+            if config.inplace_update_:
+                break
+
+            if sub is cls:  # ignore a duplicate
+                continue
             if not issubclass(sub, DelayedConstant):
                 continue
 
+            s_low, s_high = sub._bounds
+            if low != s_low or (
+                low is not None and s_low is not None and not np.isclose(low, s_low)
+            ):
+                continue
+            if high != s_high or (
+                high is not None and s_high is not None and not np.isclose(high, s_high)
+            ):
+                continue
+
+            initial_guess = np.clip(initial_guess, low, high).item()
             if not np.isclose(sub._initial_guess, initial_guess):
                 continue
 
-            s_low, s_high = sub._bounds
-            if low is None or s_low is None or not np.isclose(low, s_low):
-                continue
-            if high is None or s_high is None or not np.isclose(high, s_high):
-                continue
             raise ValueError(
                 f"Found existing class `{sub.__name__}` with the same configuration. "
                 f"Use `DelayedConstant.get(prefix={sub.get_prefix()})` to retrieve the class."
             )
+
         super().__init_subclass__(prefix=prefix, **kwargs)
 
     @classmethod
@@ -2564,7 +2588,7 @@ class DelayedConstant(
 
             > At least one of `initial_guess` or `bounds` should be different from the original
             class, and other defined subclasses before the creation.
-        weight : int | float, default=1.0 (keyword-only)
+        weight : Number, default=1.0 (keyword-only)
             The weight of the delayed constant. Should be non-negative.
 
         Returns
@@ -2584,7 +2608,7 @@ class DelayedConstant(
 
         # check if the class name has been used by another subclass
         module = sys.modules[__name__]
-        if name in module.__dict__:
+        if name in module.__dict__ and not config.inplace_update_:
             raise ValueError(
                 f"Class name {name!r} is already used by another subclass."
             )
@@ -2616,7 +2640,7 @@ class DelayedConstant(
         the input parameters (similar to the :func:`create_subclass` method) and return an instance
         of it.
         """
-        if prefix is None or config._multiprocessing:
+        if prefix is None or config.multiprocessing_:
             return super().__new__(cls)
 
         # not in multiprocessing - the other parameters must be provided
@@ -2636,37 +2660,49 @@ class DelayedConstant(
 
         subclasses = [cls] + cls.__subclasses__()
         for subcls in subclasses:
-            if initial_guess == subcls.initial_guess and bounds == subcls.bounds:
-                if not config._allow_singleton:
-                    # in sandbox mode - ignore prefix and class_name when match found
-                    instance = subcls()
-                    instance.class_name_ = class_name  # type: ignore
-                    instance.prefix_ = prefix  # type: ignore
-                    instance.weight_ = weight  # type: ignore
-                else:
-                    # not in sandbox mode - must be unique
-                    raise ValueError(
-                        f"Duplicate subclass configuration found. "
-                        f"{subcls} was already created."
-                    )
+            if config.inplace_update_:
+                break
+
+            if np.clip(initial_guess, *bounds) != subcls._initial_guess:
+                continue
+            if bounds != subcls._bounds:
+                continue
+
+            if not config.allow_singleton_:
+                # in sandbox mode - ignore prefix and class_name when match found
+                instance = subcls()
+                setattr(instance, "class_name_", class_name)
+                setattr(instance, "prefix_", prefix)
+                setattr(instance, "weight_", weight)
+                return instance
+            else:
+                # not in sandbox mode - must be unique
+                raise ValueError(
+                    f"Duplicate subclass configuration found. "
+                    f"{subcls} was already created."
+                )
 
         # no existing config - create a new and unique subclass
         prefix_keys = cls._prefix_dict.keys()
         subclass_names = set(subcls.__name__ for subcls in subclasses)
         conflict_found = prefix in prefix_keys or class_name in subclass_names
-        if conflict_found and config._allow_singleton:
-            # not in sandbox mode
+        if conflict_found and config.allow_singleton_ and not config.inplace_update_:
+            # not in sandbox mode and no inplace update
             raise ValueError(
                 f"Class/subclass with a same prefix or class name was already created."
             )
 
-        prefix_ = prefix
+        prefix_original = prefix
         while True:
+            if config.inplace_update_:
+                break
             if prefix not in prefix_keys:
                 break
             prefix = f"{prefix}_b"
-        class_name_ = class_name
+        class_name_original = class_name
         while True:
+            if config.inplace_update_:
+                break
             if class_name not in subclass_names:
                 break
             class_name = f"{class_name}_b"
@@ -2677,10 +2713,10 @@ class DelayedConstant(
             bounds=bounds,
             weight=weight,
         )()
-        if not config._allow_singleton:
-            instance.prefix_ = prefix_  # type: ignore
-            instance.class_name_ = class_name_  # type: ignore
-            instance.weight_ = weight  # type: ignore
+        if conflict_found and not config.inplace_update_:
+            setattr(instance, "class_name_", class_name_original)
+            setattr(instance, "prefix_", prefix_original)
+            setattr(instance, "weight_", weight)
         return instance
 
     def __init__(
@@ -2823,26 +2859,26 @@ class DelayedConstant(
         raise ValueError("Arity of a delayed constant cannot be changed.")
 
     @property
-    def weight(self) -> int | float:
+    def weight(self) -> Number:
         """
         Get the weight of the delayed constant. Only the class attribute can be accessed.
 
         Returns
         -------
-        float
+        Number
             The weight of the delayed constant (class attribute).
         """
         return self.__class__._weight
 
     @weight.setter
-    def weight(self, new_weight: int | float) -> None:
+    def weight(self, new_weight: Number) -> None:
         """
         ## Property Setter
         Set the weight of the delayed constant. This will set the weight for the class attribute.
 
         Parameters
         ----------
-        new_weight : int | float
+        new_weight : Number
             The new weight for the delayed constant.
 
         Raises

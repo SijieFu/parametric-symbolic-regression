@@ -31,11 +31,32 @@ class Config:
     # random noise level for the initial guess of a DelayedConstant
     initial_guess_noise_scale: float | None = 1.0
 
+    @property
+    def allow_singleton_(self) -> bool:
+        """
+        Whether to allow singleton instances in the PSR environment. Default is `True`.
+
+        See Also
+        --------
+        sandbox : Context manager for sandboxing the imports and disallow singleton instances.
+        """
+        return self.__class__._allow_singleton
+
     @classmethod
     @contextmanager
     def sandbox(cls) -> Generator[None, None, None]:
         """
         Context manager for sandboxing the PSR environment.
+
+        This can be used to import/deserialize a singleton :class:`~psr.base.func_unit.FunctionUnit`
+        instance and avoid skipped import due to a *cache* hit in the :class:`~psr.base.base.InstanceRegistry`.
+
+        This guarantees the imported instance is imported as a new instance, and not the cached one.
+        And the existing instances are not affected.
+
+        See Also
+        --------
+        inplace_update : Context manager for enabling inplace updates in the PSR environment.
         """
         if cls._context_lock:
             raise RuntimeError(
@@ -51,10 +72,37 @@ class Config:
             cls._context_lock = False
             cls._allow_singleton = True
 
+    @property
+    def inplace_update_(self) -> bool:
+        """
+        Whether to enforce inplace update to existing :class:`~psr.base.func_unit.FuncUnit`
+        instances. Default is `False`.
+
+        See Also
+        --------
+        inplace_update : Context manager for enabling inplace updates in the PSR environment.
+        """
+        return self.__class__._inplace_update
+
     @classmethod
     @contextmanager
     def inplace_update(cls) -> Generator[None, None, None]:
-        """ """
+        """
+        Context manager for enabling inplace updates in the PSR environment.
+
+        This can be used to import/deserialize a singleton :class:`~psr.base.func_unit.FunctionUnit`
+        instance and use the imported instance to perform in-place updates to existing function
+        units. In other words, any existing instances that conflict with the imported one are
+        updated inplace to match the imported instance. If inplace updates are not feasible, the
+        existing ones may be removed.
+
+        This can be used to sync the current function unit collection (the PSR environment) with
+        a previously saved collection.
+
+        See Also
+        --------
+        sandbox : Context manager for sandboxing the imports.
+        """
         if cls._context_lock:
             raise RuntimeError(
                 "Cannot enable inplace update while context is locked. "
@@ -69,11 +117,27 @@ class Config:
             cls._context_lock = False
             cls._inplace_update = False
 
+    @property
+    def multiprocessing_(self) -> bool:
+        """
+        Whether to enable multiprocessing in the PSR environment to use simplified serialization
+        methods. Default is `False`.
+
+        See Also
+        --------
+        multiprocessing : Context manager for enabling multiprocessing in the PSR environment.
+        """
+        return self.__class__._multiprocessing
+
     @classmethod
     @contextmanager
     def multiprocessing(cls) -> Generator[None, None, None]:
         """
         Context manager for enabling multiprocessing in the PSR environment.
+
+        In multiprocessing, objects are serialized and deserialized across process boundaries. This
+        can create overhead and potential performance issues. This context manager can be used to
+        inform certain objects to use simplified serialization methods.
         """
         if cls._context_lock:
             raise RuntimeError(
