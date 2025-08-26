@@ -758,7 +758,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             DelayedConstant,
         ),
         custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
-        init: bool = False,
+        init: bool = True,
         apply_filter: bool = True,
     ) -> None:
         """
@@ -776,9 +776,9 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             The types of the nodes in the expression tree to consider when importing a node list.
         custom_registry : dict[str | Number, FuncUnit[ArrayLikeT]] | None
             A custom registry of function units to use during expression construction.
-        init : bool
+        init : bool, default=True
             Whether to initialize an unknown function unit.
-        apply_filter : bool
+        apply_filter : bool, default=True
             Whether to apply the filter function to the seed expressions.
         """
         filter_func = self._filter_func if apply_filter else None
