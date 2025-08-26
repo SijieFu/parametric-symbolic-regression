@@ -854,7 +854,20 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         if filter_func := self._filter_func:
             trackers = [t for t in trackers if filter_func(t.to_expression())]
 
-        self._trackers[cgen] = trackers
+        unique_trackers: list[ExpressionTracker[ArrayLikeT]] = []
+        _set: set[tuple[str | int | float, ...]] = set()
+        if cgen > 1 and self.propagate_seeds:
+            _seeds: list[ExpressionTracker[ArrayLikeT]] = self._trackers.get(0, [])
+            for seed in _seeds:
+                _set.add(tuple(seed.to_expression().export_list(simple=True)))
+        for tracker in trackers:
+            tuple_repr = tuple(tracker.to_expression().export_list(simple=True))
+            if tuple_repr in _set:
+                continue
+            unique_trackers.append(tracker)
+            _set.add(tuple_repr)
+
+        self._trackers[cgen] = unique_trackers
         self._current_gen = cgen
 
     def _evaluate(
