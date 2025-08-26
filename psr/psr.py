@@ -413,6 +413,8 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         This will affect how each generation is ordered in the fitted results and how the best
         estimator is selected. This does not affect the survival-of-the-fittest selection process,
         which always uses fitness scores.
+    n_gen_no_change : int | None, default=None
+        The number of generations to wait for improvement before stopping the search.
     warm_start: bool, default=False
         Whether to warm start the optimization process. When enabled, the search process will resume
         from the last fully-evaluated generation. Otherwise, the fitting starts from scratch.
@@ -465,6 +467,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         penalty_func: Callable[[Expression[ArrayLikeT]], float] | float = 1e-3,
         ranking_method: RankingOptions = "softmax",
         sort_with: Literal["raw", "fitness"] = "fitness",
+        n_gen_no_change: int | None = None,
         warm_start: bool = False,
         n_jobs: int | None = 1,
         random_state: RngGeneratorSeed = None,
@@ -551,6 +554,8 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             This will affect how each generation is ordered in the fitted results and how the best
             estimator is selected. This does not affect the survival-of-the-fittest selection
             process, which always uses fitness scores.
+        n_gen_no_change : int | None, default=None
+            The number of generations to wait for improvement before stopping the search.
         warm_start: bool, default=False
             Whether to warm start the optimization process. When enabled, the search process will
             resume from the last fully-evaluated generation. Otherwise, the fitting starts from
@@ -602,6 +607,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         self.ranking_method: RankingOptions = ranking_method
         self.sort_with = sort_with
 
+        self.n_gen_no_change = n_gen_no_change
         self.warm_start = warm_start
         self.n_jobs = n_jobs
         self.random_state = random_state
@@ -1151,6 +1157,42 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             )
             if self.verbose:
                 self._verbose_summary()
+
+            # check if early stopping
+            if not (n_gen_no_change := self.n_gen_no_change):
+                continue
+            if n_gen_no_change < 1:
+                warnings.warn("Wrong value for n_gen_no_change")
+                continue
+
+            _cgen = self._current_gen
+            gens = sorted(self._trackers.keys())
+            if 0 in gens:
+                gens.remove(0)
+            gens = gens[: gens.index(_cgen) + 1]
+            if len(gens) <= n_gen_no_change:
+                continue
+            gens = gens[:-n_gen_no_change]
+            _min_fitness_prev = np.min([np.min(self._fitness_scores[g]) for g in gens])
+            _min_fitness_cur = self._fitness_scores[_cgen].min()
+            if _min_fitness_cur < _min_fitness_prev and not np.isclose(
+                _min_fitness_cur, _min_fitness_prev
+            ):
+                continue
+            _min_raw_prev = np.min([np.min(self._raw_scores[g]) for g in gens])
+            _min_raw_cur = self._raw_scores[_cgen].min()
+            if _min_raw_cur < _min_raw_prev and not np.isclose(
+                _min_raw_cur, _min_raw_prev
+            ):
+                continue
+
+            # early stopping
+            if self.verbose:
+                logger.info(
+                    "********* Early Stopping Triggered "
+                    f"(n_gen_no_change: {n_gen_no_change}) *********"
+                )
+            break
 
         # save the fitting results
         cgen = self._current_gen
