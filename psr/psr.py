@@ -748,7 +748,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
     def add_seeds(
         self,
         seeds: tuple[
-            list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT]
+            list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT], ...
         ],
         *,
         types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
@@ -766,7 +766,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
 
         Parameters
         ----------
-        seeds : tuple[list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT]]
+        seeds : tuple[list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT], ...]
             The seed expressions to add. For each seed, it should be either the DFS-ordered nodes to
             construct an :class:`Expression` tree, or an existing :class:`Expression` instance.
 
