@@ -724,7 +724,7 @@ alias for :class:`psr.base.func_unit.DelayedConstant` (initial_guess=0., bounds=
 DelayedConstantOptions: TypeAlias = Literal["C", "C_p", "C_n"] | str
 SequenceOfDelayedConstantOptions: TypeAlias = (
     list[DelayedConstantOptions]
-    | tuple[DelayedConstantOptions]
+    | tuple[DelayedConstantOptions, ...]
     | set[DelayedConstantOptions]
     | frozenset[DelayedConstantOptions]
 )
