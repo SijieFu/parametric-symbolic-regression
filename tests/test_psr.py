@@ -27,7 +27,6 @@ def test_psr():
         penalty_func=0.003,
         verbose=0,
     )
-    psr_model.builder.variables.cap(n_feat)
 
     psr_model.fit(X, y)
     y_pred = psr_model.predict(X, refit=False)
