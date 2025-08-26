@@ -747,8 +747,8 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
 
     def add_seeds(
         self,
-        seeds: tuple[
-            list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT], ...
+        seeds: Sequence[
+            Sequence[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT]
         ],
         *,
         types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
@@ -758,7 +758,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             DelayedConstant,
         ),
         custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
-        init: bool = False,
+        init: bool = True,
         apply_filter: bool = True,
     ) -> None:
         """
@@ -766,7 +766,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
 
         Parameters
         ----------
-        seeds : tuple[list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT], ...]
+        seeds : Sequence[Sequence[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT]]
             The seed expressions to add. For each seed, it should be either the DFS-ordered nodes to
             construct an :class:`Expression` tree, or an existing :class:`Expression` instance.
 
@@ -776,9 +776,9 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             The types of the nodes in the expression tree to consider when importing a node list.
         custom_registry : dict[str | Number, FuncUnit[ArrayLikeT]] | None
             A custom registry of function units to use during expression construction.
-        init : bool
+        init : bool, default=True
             Whether to initialize an unknown function unit.
-        apply_filter : bool
+        apply_filter : bool, default=True
             Whether to apply the filter function to the seed expressions.
         """
         filter_func = self._filter_func if apply_filter else None
@@ -872,6 +872,9 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 continue
             unique_trackers.append(tracker)
             _set.add(tuple_repr)
+
+        if len(unique_trackers) == 0:
+            warnings.warn(f"Evolution for generation {cgen} resulted in 0 individuals.")
 
         self._trackers[cgen] = unique_trackers
         self._current_gen = cgen

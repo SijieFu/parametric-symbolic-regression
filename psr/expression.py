@@ -1580,11 +1580,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
     @classmethod
     def import_list(
         cls,
-        lst: (
-            list[FuncUnit[ArrayLikeT] | str | Number]
-            | list[FuncUnit[ArrayLikeT]]
-            | list[str | Number]
-        ),
+        lst: Sequence[FuncUnit[ArrayLikeT] | str | Number],
         /,
         *,
         types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
@@ -1601,12 +1597,9 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         Import the expression tree from a **list** of function units or their identities. The list
         should be in depth-first order (DFS).
 
-        **Warning**: The provided list will be modified in place. Use a copy if you need to keep the
-        original list intact.
-
         Parameters
         ----------
-        lst : list[FuncUnit[ArrayLikeT] | str | Number] (*mix-and-match supported*)
+        lst : Sequence[FuncUnit[ArrayLikeT] | str | Number] (*mix-and-match supported*)
             The list of function units or their identities. This parameter **must be a non-empty
             list**. In place changes will apply to the original list that is essential for the
             import process.
@@ -1649,6 +1642,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         if not lst:
             raise ValueError("Empty list cannot be imported.")
 
+        if not isinstance(lst, list):
+            lst = list(lst)
+        elif _is_root:
+            lst = lst.copy()
         func_unit = lst.pop(0)
         if not isinstance(func_unit, FuncUnit):
             temp = FuncUnit.integrated_identify(  # type: ignore
@@ -2713,6 +2710,20 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         """
         return self.psr_collection.delayed_constants
 
+    @overload
+    def build_once(
+        self,
+        src: Sequence[Expression[ArrayLikeT] | ExpressionTracker[ArrayLikeT]] | None,
+        min_height: int | None,
+        max_height: int | None,
+        enforce_height: bool | None,
+        random_state: RngGeneratorSeed,
+        gen: int | None,
+        idx: int | None,
+        tracker_props: dict[str, Any] | None,
+        no_raise: Literal[True],
+    ) -> ExpressionTracker[ArrayLikeT] | None: ...
+    @overload
     def build_once(
         self,
         src: (
@@ -2725,7 +2736,39 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         gen: int | None = None,
         idx: int | None = None,
         tracker_props: dict[str, Any] | None = None,
-    ) -> ExpressionTracker[ArrayLikeT]:
+        *,
+        no_raise: Literal[True],
+    ) -> ExpressionTracker[ArrayLikeT] | None: ...
+    @overload
+    def build_once(
+        self,
+        src: (
+            Sequence[Expression[ArrayLikeT] | ExpressionTracker[ArrayLikeT]] | None
+        ) = None,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool | None = None,
+        random_state: RngGeneratorSeed = None,
+        gen: int | None = None,
+        idx: int | None = None,
+        tracker_props: dict[str, Any] | None = None,
+        no_raise: Literal[False] = False,
+    ) -> ExpressionTracker[ArrayLikeT]: ...
+
+    def build_once(
+        self,
+        src: (
+            Sequence[Expression[ArrayLikeT] | ExpressionTracker[ArrayLikeT]] | None
+        ) = None,
+        min_height: int | None = None,
+        max_height: int | None = None,
+        enforce_height: bool | None = None,
+        random_state: RngGeneratorSeed = None,
+        gen: int | None = None,
+        idx: int | None = None,
+        tracker_props: dict[str, Any] | None = None,
+        no_raise: bool = False,
+    ) -> ExpressionTracker[ArrayLikeT] | None:
         """
         Build one expression and return an :class:`ExpressionTracker` to track how the expression
         was built.
@@ -2754,23 +2797,30 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
             The index of the expression in the generation.
         tracker_props: dict[str, Any] | None
             Additional properties for the tracker.
+        no_raise: bool = False
+            Whether to raise an error or return a None value when an exception occurs.
 
         Returns
         -------
-        ExpressionTracker[ArrayLikeT]
-            The tracker for the built expression.
+        ExpressionTracker[ArrayLikeT] | None
+            The tracker for the built expression, or None if building failed.
         """
         tracker_props = tracker_props or {}
 
         if src is None or len(src) == 0:
-            tracker = self.init(
-                min_height=min_height,
-                max_height=max_height,
-                enforce_height=enforce_height,
-                random_state=random_state,
-                return_tracker=True,
-                tracker_props=tracker_props,
-            )
+            try:
+                tracker = self.init(
+                    min_height=min_height,
+                    max_height=max_height,
+                    enforce_height=enforce_height,
+                    random_state=random_state,
+                    return_tracker=True,
+                    tracker_props=tracker_props,
+                )
+            except Exception as e:
+                if no_raise:
+                    return None
+                raise e
             tracker.update_gen_idx(gen, idx)
             return tracker
 
@@ -2801,16 +2851,21 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
             case _:
                 raise ValueError("Invalid evolutionary methods.")
 
-        tracker = method(
-            parent1,
-            parent2,
-            min_height=min_height,
-            max_height=max_height,
-            enforce_height=enforce_height,
-            random_state=random_state,
-            return_tracker=True,
-            tracker_props=tracker_props,
-        )
+        try:
+            tracker = method(
+                parent1,
+                parent2,
+                min_height=min_height,
+                max_height=max_height,
+                enforce_height=enforce_height,
+                random_state=random_state,
+                return_tracker=True,
+                tracker_props=tracker_props,
+            )
+        except Exception as e:
+            if no_raise:
+                return None
+            raise e
         tracker.update_gen_idx(gen, idx)
         return tracker
 
@@ -2893,7 +2948,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         random_states = rng.choice(2**32 - 1, size=size, replace=False)
 
         if n_cpus == 1:
-            return [
+            results = [
                 self.build_once(
                     src=src,
                     min_height=min_h,
@@ -2903,24 +2958,27 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
                     gen=gen,
                     idx=i,
                     tracker_props=tracker_props,
+                    no_raise=True,
                 )
                 for i, rs in enumerate(random_states, start=idx_start)
             ]
+            return [x for x in results if x is not None]
 
         # multiprocessing
         with config.multiprocessing(), Pool(n_cpus) as pool:
-            return pool.starmap(
+            results = pool.starmap(
                 self.build_once,
                 [
-                    (src, min_h, max_h, enforce_h, rs, gen, i, tracker_props)
+                    (src, min_h, max_h, enforce_h, rs, gen, i, tracker_props, True)
                     for i, rs in enumerate(random_states, start=idx_start)
                 ],
             )
+            return [x for x in results if x is not None]
 
     @overload
     def seed(
         self,
-        nodes: list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
+        nodes: Sequence[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
         /,
         *,
         types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
@@ -2940,7 +2998,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
     @overload
     def seed(
         self,
-        nodes: list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
+        nodes: Sequence[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
         /,
         *,
         types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
@@ -2960,7 +3018,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
 
     def seed(
         self,
-        nodes: list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
+        nodes: Sequence[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
         /,
         *,
         types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
@@ -2986,7 +3044,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
 
         Parameters
         ----------
-        nodes : list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT]
+        nodes : Sequence[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT]
             The DFS-ordered nodes to construct an :class:`Expression` tree, or an existing
             :class:`Expression` instance.
 
