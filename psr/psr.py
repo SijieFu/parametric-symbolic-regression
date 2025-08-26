@@ -1405,10 +1405,14 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         self._fitness_scores.clear()
 
         for prop in (
+            "fitted_data_",
+            "trackers_",
+            "gens_",
+            "estimators_",
+            "raw_scores_",
+            "fitness_scores_",
             "best_estimator_idx_",
             "best_estimator_",
-            "estimators_",
-            "trackers_",
         ):
             if hasattr(self, prop):
                 delattr(self, prop)
