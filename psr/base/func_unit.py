@@ -29,7 +29,6 @@ from typing import (
     Hashable,
     Iterable,
     Literal,
-    Never,
     NoReturn,
     Self,
     Sequence,
