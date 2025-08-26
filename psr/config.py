@@ -155,3 +155,6 @@ class Config:
 
 
 config = Config()
+"""
+The global configuration instance for the `psr` module.
+"""

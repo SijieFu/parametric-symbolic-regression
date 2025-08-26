@@ -39,3 +39,6 @@ def _create_logger(name: str | None = None) -> logging.Logger:
 
 
 logger = _create_logger()
+"""
+The global logger instance for the `psr` module.
+"""
