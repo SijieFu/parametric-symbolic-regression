@@ -996,6 +996,21 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 [self._fitness_scores.get(0, []), fitness_scores]
             )
 
+        # add previous elites
+        if gen > 1 and (last_gen := gen - 1) in self._trackers:
+            last_trackers = self._trackers.get(last_gen, [])
+            last_n = len(last_trackers)
+            last_raw_scores = self._raw_scores.get(last_gen, [])
+            last_fitness_scores = self._fitness_scores.get(last_gen, [])
+            if last_n != len(last_raw_scores) or last_n != len(last_fitness_scores):
+                # verify same length
+                warnings.warn("Inconsistent lengths in previous generation.")
+            else:
+                # add previous elites
+                trackers = last_trackers + trackers
+                raw_scores = np.concatenate((last_raw_scores, raw_scores))
+                fitness_scores = np.concatenate((last_fitness_scores, fitness_scores))
+
         # sort trackers, raw_scores, fitness_scores by fitness_scores in descending order
         sorted_indices = np.argsort(fitness_scores)[::-1]
         trackers = [trackers[i] for i in sorted_indices]
