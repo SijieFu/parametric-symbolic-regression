@@ -1580,11 +1580,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
     @classmethod
     def import_list(
         cls,
-        lst: (
-            list[FuncUnit[ArrayLikeT] | str | Number]
-            | list[FuncUnit[ArrayLikeT]]
-            | list[str | Number]
-        ),
+        lst: Sequence[FuncUnit[ArrayLikeT] | str | Number],
         /,
         *,
         types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
@@ -1601,12 +1597,9 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         Import the expression tree from a **list** of function units or their identities. The list
         should be in depth-first order (DFS).
 
-        **Warning**: The provided list will be modified in place. Use a copy if you need to keep the
-        original list intact.
-
         Parameters
         ----------
-        lst : list[FuncUnit[ArrayLikeT] | str | Number] (*mix-and-match supported*)
+        lst : Sequence[FuncUnit[ArrayLikeT] | str | Number] (*mix-and-match supported*)
             The list of function units or their identities. This parameter **must be a non-empty
             list**. In place changes will apply to the original list that is essential for the
             import process.
@@ -1649,6 +1642,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         if not lst:
             raise ValueError("Empty list cannot be imported.")
 
+        if not isinstance(lst, list):
+            lst = list(lst)
+        elif _is_root:
+            lst = lst.copy()
         func_unit = lst.pop(0)
         if not isinstance(func_unit, FuncUnit):
             temp = FuncUnit.integrated_identify(  # type: ignore
@@ -2920,7 +2917,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
     @overload
     def seed(
         self,
-        nodes: list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
+        nodes: Sequence[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
         /,
         *,
         types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
@@ -2940,7 +2937,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
     @overload
     def seed(
         self,
-        nodes: list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
+        nodes: Sequence[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
         /,
         *,
         types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
@@ -2960,7 +2957,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
 
     def seed(
         self,
-        nodes: list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
+        nodes: Sequence[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT],
         /,
         *,
         types: Iterable[type["FuncUnit[ArrayLikeT]"]] = (
@@ -2986,7 +2983,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
 
         Parameters
         ----------
-        nodes : list[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT]
+        nodes : Sequence[str | Number | FuncUnit[ArrayLikeT]] | Expression[ArrayLikeT]
             The DFS-ordered nodes to construct an :class:`Expression` tree, or an existing
             :class:`Expression` instance.
 
