@@ -1,0 +1,6 @@
+numpy>=2.3.0
+scipy>=1.16.0
+sympy>=1.14.0
+matplotlib>=3.10.0
+networkx>=3.5
+scikit-learn>=1.7

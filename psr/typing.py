@@ -1,0 +1,129 @@
+"""
+typing
+"""
+
+from typing import (
+    Any,
+    Callable,
+    Generator,
+    Literal,
+    Protocol,
+    Self,
+    Sequence,
+    TypeAlias,
+    TypedDict,
+)
+
+import numpy as np
+from numpy.typing import NDArray
+from scipy.optimize import LinearConstraint, NonlinearConstraint
+
+# for now, Number only represent real values; complex values are not supported
+Number: TypeAlias = int | float
+
+
+class _ArrayLike(Protocol):
+    def __getitem__(self, *args: Any, **kwargs: Any) -> Self | Number | Any: ...
+
+    def __len__(self) -> int: ...
+
+    def __iter__(self) -> Generator[Any, Any, Any]: ...
+
+    # @property
+    # def shape(self) -> Sequence[int]: ...
+
+
+NestedSequence: TypeAlias = Sequence["Number | NestedSequence"]
+ArrayLike: TypeAlias = _ArrayLike | NDArray[Any]
+RngGeneratorSeed: TypeAlias = (
+    int
+    | Sequence[int]
+    | None
+    | np.random.SeedSequence
+    | np.random.BitGenerator
+    | np.random.Generator
+    | np.random.RandomState
+)
+
+OperationOptions: TypeAlias = Literal[
+    "add",
+    "sub",
+    "mul",
+    "div",
+    "square",
+    "pow",
+    "neg",
+    "abs",
+    "inv",
+    "log",
+    "exp",
+    "sqrt",
+    "sin",
+    "cos",
+]
+
+
+class _ScipyConstraintA(TypedDict, total=True):
+    type: str
+    fun: Callable[..., Any]
+
+
+class _ScipyConstraintB(TypedDict, total=False):
+    jac: Callable[..., Any]
+    args: Sequence[Any]
+
+
+class _ScipyConstraintCombined(_ScipyConstraintA, _ScipyConstraintB):
+    pass
+
+
+_ScipyConstraint: TypeAlias = (
+    LinearConstraint | NonlinearConstraint | _ScipyConstraintCombined
+)
+
+
+class _ScipyMinimizeOptions(TypedDict, total=False):
+    maxiter: int
+    disp: bool
+
+
+class ScipyMinimizeOptions(TypedDict, total=False):
+    method: str | None
+    jac: Literal["2-point", "3-point", "cs"] | bool | Callable[..., Any] | None
+    hess: Literal["2-point", "3-point", "cs"] | bool | Callable[..., Any] | None
+    hessp: Callable[..., Any] | None
+    constraints: _ScipyConstraint | list[_ScipyConstraint] | None
+    tol: float | None
+    options: _ScipyMinimizeOptions | None
+    callback: Callable[..., Any] | None
+
+
+PSRCollectionOptions: TypeAlias = Literal[
+    "operations", "variables", "constants", "delayed_constants"
+]
+
+# expression generation techniques that require zero/one/two parent(s)
+ExpressionInitOptions: TypeAlias = Literal["random", "balanced", "full"]
+ExpressionEvolOptions: TypeAlias = Literal["crossover", "mutation", "reproduction"]
+ExpressionMutaOptions: TypeAlias = Literal["subtree", "hoist", "point"]
+ExpressionHow_0: TypeAlias = Literal[
+    "seed", "init-random", "init-balanced", "init-full"
+]
+ExpressionHow_1: TypeAlias = Literal[
+    "reproduction", "mutation-subtree", "mutation-hoist", "mutation-point"
+]
+ExpressionHow_2: TypeAlias = Literal["crossover"]
+ExpressionHow: TypeAlias = (
+    ExpressionHow_0
+    | ExpressionHow_1
+    | ExpressionHow_2
+    | tuple[ExpressionHow_2, ExpressionHow_1]
+    | str
+    | tuple[str, str]
+    | None
+)
+
+# scoring options
+ScoringOptions: TypeAlias = Literal["mae", "mse", "rmse", "r2"]
+BatchScoringOptions: TypeAlias = Literal["mean", "median", "max", "min"] | float
+RankingOptions: TypeAlias = Literal["softmax", "power", "rank", "linear"]
