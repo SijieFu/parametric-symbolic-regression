@@ -1474,7 +1474,10 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         Reset the model to its initial state.
         """
         self._current_gen = 0
+        _seeds = self._trackers[0]
         self._trackers.clear()
+        if _seeds:
+            self._trackers[0] = _seeds
         self._raw_scores.clear()
         self._fitness_scores.clear()
 
