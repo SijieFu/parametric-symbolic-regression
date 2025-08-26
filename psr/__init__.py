@@ -35,7 +35,7 @@ from .func_unit import (
     get_constants,
     get_delayed_constants,
 )
-from .logging import logger
+from .logging import add_file_handler, logger
 from .metrics import Scorer, digest_batch_scores, get_scorer, set_scorer
 from .psr import ParametricSR
 
@@ -59,6 +59,7 @@ __all__ = [
     "get_variables",
     "get_constants",
     "get_delayed_constants",
+    "add_file_handler",
     "logger",
     "Scorer",
     "digest_batch_scores",
