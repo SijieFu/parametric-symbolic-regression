@@ -1131,6 +1131,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             for k in _dict.keys():
                 if k > cgen:
                     _dict.pop(k)
+        self._expression_builder.psr_collection.sync()
 
         X_data, y_data, w_data, b_data = self._to_batch_data(
             X, y, sample_weight=sample_weight, batch_weight=batch_weight

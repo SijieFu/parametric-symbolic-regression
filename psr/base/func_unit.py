@@ -44,11 +44,13 @@ from numpy.typing import NDArray
 
 from ..config import config
 from ..typing import ArrayLike, Number
+from ..utils import inplace_cls_update
 from .base import InstanceRegistry
 from .formatter import Formatter
 
 ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
 HashableT = TypeVar("HashableT", bound=Hashable)
+T = TypeVar("T")
 
 
 class FuncUnit(Generic[ArrayLikeT], ABC):
@@ -890,9 +892,7 @@ class IndexedFuncUnit(ABC):
         super().__init_subclass__(**kwargs)
 
         if existing_cls is not None and config.inplace_update_:
-            for key, val in cls.__dict__.items():
-                if key not in ("__dict__", "__weakref__", "__module__", "__doc__"):
-                    setattr(existing_cls, key, val)
+            inplace_cls_update(existing_cls=existing_cls, new_cls=cls)
 
     @property
     def prefix(self) -> str:
@@ -976,9 +976,18 @@ class IndexedFuncUnit(ABC):
         cls._prefix = prefix
 
     @classmethod
+    @overload
     def get(
-        cls, *, prefix: str, default: Type["IndexedFuncUnit"] | None = None
-    ) -> Type["IndexedFuncUnit"] | None:
+        cls, *, prefix: str, default: Type["IndexedFuncUnit"]
+    ) -> Type["IndexedFuncUnit"]: ...
+    @classmethod
+    @overload
+    def get(cls, *, prefix: str, default: T = None) -> Type["IndexedFuncUnit"] | T: ...
+
+    @classmethod
+    def get(
+        cls, *, prefix: str, default: Type["IndexedFuncUnit"] | T = None
+    ) -> Type["IndexedFuncUnit"] | T:
         """
         Get the class type associated with a given prefix.
 
@@ -986,12 +995,12 @@ class IndexedFuncUnit(ABC):
         ----------
         prefix : str (keyword-only)
             The prefix to look up.
-        default : Type["IndexedFuncUnit"] | None, optional (keyword-only)
+        default : Type["IndexedFuncUnit"] | Any, optional (keyword-only)
             The default value to return if the prefix is not found.
 
         Returns
         -------
-        Type["IndexedFuncUnit"] | None
+        Type["IndexedFuncUnit"] | T
             The class type associated with the given prefix, or the default value if not found.
         """
         return cls._prefix_dict.get(prefix, default)
@@ -2654,6 +2663,7 @@ class DelayedConstant(
     def create_subclass(
         cls,
         name: str,
+        module_name: str | None = None,
         /,
         *,
         prefix: str,
@@ -2702,17 +2712,19 @@ class DelayedConstant(
             )
 
         # check if the class name has been used by another subclass
-        module = sys.modules[__name__]
-        if name in module.__dict__ and not config.inplace_update_:
+        module_name = module_name or __name__
+        module = sys.modules[module_name]
+        existing_cls = module.__dict__.get(name, None)
+        if existing_cls and not config.inplace_update_:
             raise ValueError(
                 f"Class name {name!r} is already used by another subclass."
             )
 
         # Dynamically create the subclass
-        new_class: type["DelayedConstant[ArrayLikeT]"] = type(
+        new_cls: type["DelayedConstant[ArrayLikeT]"] = type(
             name,
             (cls,),
-            {"__module__": __name__},
+            {"__module__": module_name},
             prefix=prefix,
             initial_guess=initial_guess,
             bounds=bounds,
@@ -2720,13 +2732,17 @@ class DelayedConstant(
             cost=cost,
         )
         # Register the class in the module's global namespace
-        setattr(module, name, new_class)
-        return new_class
+        setattr(module, name, new_cls)
+
+        if existing_cls:
+            inplace_cls_update(existing_cls, new_cls)
+        return new_cls
 
     def __new__(
         cls,
         prefix: str | None = None,
         class_name: str | None = None,
+        module_name: str | None = None,
         initial_guess: Number | None = None,
         bounds: tuple[Number | None, Number | None] | None = None,
         weight: Number = 1.0,
@@ -2806,6 +2822,7 @@ class DelayedConstant(
             class_name = f"{class_name}_b"
         instance = cls.create_subclass(
             class_name,
+            module_name or __name__,
             prefix=prefix,
             initial_guess=initial_guess,
             bounds=bounds,
@@ -2823,6 +2840,7 @@ class DelayedConstant(
         self,
         prefix: str | None = None,
         class_name: str | None = None,
+        module_name: str | None = None,
         initial_guess: Number | None = None,
         bounds: tuple[Number | None, Number | None] | None = None,
         weight: Number = 1.0,
@@ -3405,6 +3423,7 @@ class DelayedConstant(
             (
                 cls._prefix,
                 cls.__name__,
+                None,
                 cls._initial_guess,
                 cls._bounds,
                 cls._weight,

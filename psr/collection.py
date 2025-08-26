@@ -74,6 +74,11 @@ class Collection(Generic[KeyT, ValueT]):
     for random selection from the collection. The keys are not hashed though; they are stored in
     a list instead. Therefore, only use the class for small to medium-sized collections.
 
+    **Warning**: If your key type is `int` or `slice`, index-based access may lead to unexpected
+    behavior since it can be interpreted as a key (`dict-like`) and an index/slice (`list-like`),
+    especially when using `__getitem__` and `__delitem__`. Use replacement methods such as
+    `set_value`, `set_weight`, `pop`, `popitem` instead.
+
     Subclassing
     -----------
     Subclasses of `Collection` can:
@@ -530,11 +535,14 @@ class Collection(Generic[KeyT, ValueT]):
         value: ValueT,
         /,
         *,
+        key_only: bool = True,
         error: Literal["raise", "warn", "ignore"] = "ignore",
     ) -> None:
         """
         Set the value of an existing item in the collection by **key** or **index**. Key match
         precedes index match if the key type itself is int.
+
+        By default, index match is not enabled unless `key_only=False`.
 
         Parameters
         ----------
@@ -543,6 +551,9 @@ class Collection(Generic[KeyT, ValueT]):
             itself is int.
         value : ValueT
             The new value to set for the item.
+        key_only : bool, default=True
+            If True, the `key` parameter is seen as a **key** and **not an index**. If False, index
+            match will proceed if key match failed and `key` is an integer.
         error : Literal["raise", "warn", "ignore"], default="ignore"
             The error handling strategy to use when checking the collection **after** a successful
             set operation. Updating existing values should not disrupt the collection's integrity;
@@ -571,7 +582,7 @@ class Collection(Generic[KeyT, ValueT]):
         try:
             idx = self.index(key)
         except KeyError as e:
-            if not isinstance(key, int):
+            if not isinstance(key, int) or key_only:
                 raise e
             idx = key
         self._values[idx] = value
@@ -583,11 +594,14 @@ class Collection(Generic[KeyT, ValueT]):
         weight: float | None,
         /,
         *,
+        key_only: bool = True,
         error: Literal["raise", "warn", "ignore"] = "warn",
     ) -> None:
         """
         Set the weight of an existing item in the collection by **key** or **index**. Key match
         precedes index match if the key type itself is int.
+
+        By default, index match is not enabled unless `key_only=False`.
 
         Parameters
         ----------
@@ -596,6 +610,9 @@ class Collection(Generic[KeyT, ValueT]):
             itself is int.
         weight : float | None
             The new weight to set for the item.
+        key_only : bool, default=True
+            If True, the `key` parameter is seen as a **key** and **not an index**. If False, index
+            match will proceed if key match failed and `key` is an integer.
         error : Literal["raise", "warn", "ignore"], default="warn"
             The error handling strategy to use when checking the collection **after** a successful
             set operation.
@@ -628,7 +645,7 @@ class Collection(Generic[KeyT, ValueT]):
         try:
             idx = self.index(key)
         except KeyError as e:
-            if not isinstance(key, int):
+            if not isinstance(key, int) or key_only:
                 raise e
             idx = key
         self._weights[idx] = weight
@@ -695,7 +712,12 @@ class Collection(Generic[KeyT, ValueT]):
 
     @overload
     def pop(
-        self, key: KeyT | int, /, *, error: Literal["raise", "warn", "ignore"] = "warn"
+        self,
+        key: KeyT | int,
+        /,
+        *,
+        key_only: bool = True,
+        error: Literal["raise", "warn", "ignore"] = "warn",
     ) -> tuple[KeyT, ValueT, np.float64]: ...
     @overload
     def pop(
@@ -704,6 +726,7 @@ class Collection(Generic[KeyT, ValueT]):
         default: T,
         /,
         *,
+        key_only: bool = True,
         error: Literal["raise", "warn", "ignore"] = "warn",
     ) -> tuple[KeyT, ValueT, np.float64] | T: ...
 
@@ -713,11 +736,14 @@ class Collection(Generic[KeyT, ValueT]):
         default: T = _missing,
         /,
         *,
+        key_only: bool = True,
         error: Literal["raise", "warn", "ignore"] = "warn",
     ) -> tuple[KeyT, ValueT, np.float64] | T:
         """
         Pop an item from the collection by **key** or **index**. Key search precedes index search.
         If the key/index is not found, return the default value. `list-like, dict-like`
+
+        By default, index match is not enabled unless `key_only=False`.
 
         Parameters
         ----------
@@ -726,6 +752,9 @@ class Collection(Generic[KeyT, ValueT]):
         default : T, optional
             The default value to return if the key is not found. Must be provided explicitly;
             otherwise, a KeyError will be raised if the key is not found.
+        key_only : bool, default=True
+            If True, the `key` parameter is seen as a **key** and **not an index**. If False, index
+            match will proceed if key match failed and `key` is an integer.
         error : Literal["raise", "warn", "ignore"], default="warn"
             The error handling strategy to use when checking the collection **after** a successful
             pop operation.
@@ -753,7 +782,7 @@ class Collection(Generic[KeyT, ValueT]):
         try:
             idx = self.index(key)
         except KeyError as e:
-            if not isinstance(key, int):
+            if not isinstance(key, int) or key_only:
                 if default is not _missing:
                     return default
                 raise e
@@ -1250,6 +1279,11 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
     the values in the collection are function units. Thus, this class also implements `add` and
     `sub` methods to manage the collection with values (function units).
 
+    **Warning**: If your key type is `int` or `slice`, index-based access may lead to unexpected
+    behavior since it can be interpreted as a key (`dict-like`) and an index/slice (`list-like`),
+    especially when using `__getitem__` and `__delitem__`. Use replacement methods such as
+    `set_value`, `set_weight`, `pop`, `popitem` instead.
+
     Subclassing
     -----------
     To specify the attribute of the function unit to use as the key in the collection, subclass this
@@ -1553,6 +1587,11 @@ class VariableCollection(
     - `values`: the `Variable` instances themselves.
     - `weights`: the relative weights of each variable (default to the `weight` property of each
       variable).
+
+    **Warning**: If your key type is `int` or `slice`, index-based access may lead to unexpected
+    behavior since it can be interpreted as a key (`dict-like`) and an index/slice (`list-like`),
+    especially when using `__getitem__` and `__delitem__`. Use replacement methods such as
+    `set_value`, `set_weight`, `pop`, `popitem` instead.
     """
 
     def express_add(
@@ -1624,6 +1663,11 @@ class ConstantCollection(
     - `values`: the `Constant` instances themselves.
     - `weights`: the relative weights of each constant (default to the `weight` property of each
       constant).
+
+    **Warning**: If your key type is `int` or `slice`, index-based access may lead to unexpected
+    behavior since it can be interpreted as a key (`dict-like`) and an index/slice (`list-like`),
+    especially when using `__getitem__` and `__delitem__`. Use replacement methods such as
+    `set_value`, `set_weight`, `pop`, `popitem` instead.
     """
 
     def express_add(
@@ -1704,6 +1748,18 @@ class DelayedConstantCollection(
             DelayedConstant[ArrayLikeT] | list[DelayedConstant[ArrayLikeT]], dconsts
         )
         return self.add(dconsts)
+
+    def sync(self) -> None:
+        """
+        Synchronize the collection with the current state of the function units in the environment.
+
+        This method updates the collection to reflect any changes made to the underlying delayed
+        constants, typically after an inplace environment update happened with
+        :func:`psr.config.Config.inplace_update`.
+        """
+        for key, value in zip(self._keys, self._values):
+            if (cls := value.get(prefix=key)) and issubclass(cls, DelayedConstant):
+                self.set_value(key, cls(), key_only=True)
 
 
 class PSRCollection(
@@ -2159,6 +2215,16 @@ class PSRCollection(
             replace=replace,
             copy=copy,
         )
+
+    def sync(self) -> None:
+        """
+        Synchronize the collection with the current state of the function units in the environment.
+
+        This method updates the collection to reflect any changes made to the underlying delayed
+        constants, typically after an inplace environment update happened with
+        :func:`psr.config.Config.inplace_update`.
+        """
+        self.delayed_constants.sync()
 
     def __reduce__(self) -> tuple[type[Self], tuple[Any, ...]]:
         """
