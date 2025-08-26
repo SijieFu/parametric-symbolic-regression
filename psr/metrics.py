@@ -2,8 +2,16 @@
 score functions and metrics
 """
 
-from functools import partial
-from typing import Any, Callable, Protocol, Sequence, TypeAlias, overload
+from typing import (
+    Any,
+    Callable,
+    Generic,
+    Literal,
+    Protocol,
+    TypeAlias,
+    TypeVar,
+    overload,
+)
 
 import numpy as np
 from numpy.typing import NDArray
@@ -15,13 +23,19 @@ from sklearn.metrics import (
 )
 
 from .config import config
-from .typing import BatchScoringOptions, ScoringOptions
+from .typing import (
+    ArrayLike,
+    BatchScoringOptions,
+    NestedSequence,
+    Number,
+    ScoringOptions,
+)
 
-Number: TypeAlias = int | float | np.int_ | np.float64 | np.integer | np.floating
-NestedSequence: TypeAlias = Sequence[Number | Sequence["NestedSequence"]]
-ArrayLike: TypeAlias = NDArray[Any] | NestedSequence
-ArrayOrNumber: TypeAlias = ArrayLike | Number
-BatchScorerFunc: TypeAlias = Callable[[ArrayLike, *tuple[Any, ...]], float | ArrayLike]
+ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
+ArrayOrNumber: TypeAlias = ArrayLikeT | Number
+BatchScorerFunc: TypeAlias = Callable[
+    [ArrayLikeT, *tuple[Any, ...]], float | ArrayLikeT
+]
 
 
 class ScoreFunction(Protocol):
@@ -37,9 +51,9 @@ class ScoreFunction(Protocol):
 
     Parameters
     ----------
-    y_true : ArrayOrNumber
+    y_true : ArrayLike | Number
         The ground truth values.
-    y_pred : ArrayOrNumber
+    y_pred : ArrayLike | Number
         The predicted values.
     sample_weight : ArrayLike | None, default=None
         Optional array of weights to apply to individual samples. Defaults to None.
@@ -54,15 +68,15 @@ class ScoreFunction(Protocol):
 
     def __call__(
         self,
-        y_true: ArrayOrNumber,
-        y_pred: ArrayOrNumber,
+        y_true: ArrayLike | Number,
+        y_pred: ArrayLike | Number,
         *,
         sample_weight: ArrayLike | None = None,
         **kwargs: Any,
     ) -> float: ...
 
 
-class Scorer:
+class Scorer(Generic[ArrayLikeT]):
     """
     A class to encapsulate the scoring function and its parameters. The `__call__` method allows for
     easy invocation of the scoring function with the provided arguments, and the returned float
@@ -75,7 +89,7 @@ class Scorer:
         *,
         low: Number | None = None,
         high: Number | None = None,
-        nan: Number | None = None,
+        worst: Number | None = None,
         greater_is_better: bool = True,
     ) -> None:
         """
@@ -86,43 +100,61 @@ class Scorer:
         score_func : ScoreFunction
             The scoring function to use. The signature of the function should match the
             `ScoreFunction` protocol, which takes the following arguments:
+
                 - `X`: The predicted values.
                 - `y`: The true values.
                 - `sample_weight`: Optional keyword argument for sample weights.
+
             The return value should always be a float. The return value will be further clipped to
             (low, high) definitions.
         low : Number | None, default=None (keyword-only)
             The lower bound for the returned value from the `score_func`.
         high : Number | None, default=None (keyword-only)
             The upper bound for the returned value from the `score_func`.
-        nan : Number | None, default=None (keyword-only)
-            The value to use when the returned value from the `score_func` is NaN.
+        worst : Number | None, default=None (keyword-only)
+            The value to use when the returned value from the `score_func` is NaN or not finite.
+            The worst value must not be `NaN` because it is used as a fallback in case of errors
+            and the score is used to calculate mean/median/... statistics.
+
+            The worst-case scenario value to use, regardless of `greater_is_better`. For example,
+            for a loss metric, use a large positive number; for a score metric such as R2, use a
+            large negative number.
+
+            If None, then `greater_is_better` will be used to determine the worst-case scenario
+            (either use `inf` or `-inf`.)
         greater_is_better : bool, default=True (keyword-only)
             Whether a greater score is better. If False, the score will be negated. Note that `low`,
             `high`, and `nan` definitions are **not** dependent on `greater_is_better`.
         """
         self.score_func = score_func
-        self.low = low
-        self.high = high
-        self.nan = float("nan" if nan is None else nan)
+        self.low = -float("inf") if low is None else low
+        self.high = float("inf") if high is None else high
         self.greater_is_better = greater_is_better
+        if worst is not None:
+            if np.isnan(worst):
+                raise ValueError("Worst-case scenario value cannot be NaN.")
+            self.worst = worst
+        elif greater_is_better:
+            self.worst = float("-inf")
+        else:
+            self.worst = float("inf")
 
     def __call__(
         self,
-        y_true: ArrayOrNumber,
-        y_pred: ArrayOrNumber,
-        sample_weight: ArrayLike | None = None,
+        y_true: ArrayLikeT | Number,
+        y_pred: ArrayLikeT | Number,
+        sample_weight: ArrayLikeT | None = None,
     ) -> float:
         """
         Call the scoring function with the provided arguments.
 
         Parameters
         ----------
-        y_true : ArrayOrNumber
+        y_true : ArrayLikeT | Number
             The true values.
-        y_pred : ArrayOrNumber
+        y_pred : ArrayLikeT | Number
             The predicted values.
-        sample_weight : ArrayLike | None, default=None
+        sample_weight : ArrayLikeT | None, default=None
             Sample weights for the scoring function.
 
         Returns
@@ -136,9 +168,9 @@ class Scorer:
             except:
                 score = float("nan")
 
+        if not np.isfinite(score):
+            score = self.worst
         score = float(np.clip(score, self.low, self.high))
-        if np.isnan(score):
-            score = self.nan
 
         if self.greater_is_better:
             return score
@@ -150,7 +182,7 @@ mean_squared_error_scorer = Scorer(mean_squared_error, greater_is_better=False) 
 root_mean_squared_error_scorer = Scorer(
     root_mean_squared_error, greater_is_better=False  # type: ignore
 )
-r2_scorer = Scorer(r2_score, low=-1.0, high=1.0, nan=-1.0, greater_is_better=True)  # type: ignore
+r2_scorer = Scorer(r2_score, low=-1.0, high=1.0, worst=-1.0, greater_is_better=True)  # type: ignore
 
 # all keys should be in lowercase
 scorers: dict[ScoringOptions | str, Scorer] = {
@@ -162,20 +194,26 @@ scorers: dict[ScoringOptions | str, Scorer] = {
 
 
 @overload
-def get_scorer(name: ScoringOptions, default: Scorer, /) -> Scorer: ...
+def get_scorer(
+    name: ScoringOptions | Scorer[Any], default: Any = None, /
+) -> Scorer[Any]: ...
+@overload
+def get_scorer(name: str, default: Scorer[Any], /) -> Scorer[Any]: ...
 @overload
 def get_scorer(name: str, default: Any = None, /) -> Any: ...
 
 
-def get_scorer(scoring: ScoringOptions | str, default: Any = None, /) -> Any:
+def get_scorer(
+    scoring: ScoringOptions | str | Scorer[Any], default: Any = None, /
+) -> Any:
     """
-    Get the scorer by name. If not found, return the default scorer.
+    Parse a scoring parameter and return the scorer by name. If not found, return the default value.
 
     Parameters
     ----------
-    scoring : Literal["mae", "mse", "rmse", "r2"] | str
-        The name of the scorer to retrieve. The name is case-insensitive.
-    default : Scorer | None, default=None
+    scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer[Any]
+        The name of the scorer to retrieve (or the scorer itself). The name is case-insensitive.
+    default : Scorer[Any] | None, default=None
         The default scorer to return if the requested scorer is not found.
 
     Returns
@@ -183,11 +221,40 @@ def get_scorer(scoring: ScoringOptions | str, default: Any = None, /) -> Any:
     Any
         The requested scorer, or the default scorer if not found.
     """
+    if isinstance(scoring, Scorer):
+        return scoring
     return scorers.get(scoring.lower(), default)
 
 
+@overload
+def is_scorer(scoring: Scorer[Any]) -> Literal[True]: ...
+@overload
+def is_scorer(scoring: ScoringOptions | str | Any) -> bool: ...
+
+
+def is_scorer(scoring: ScoringOptions | str | Scorer[Any] | Any) -> bool:
+    """
+    Check if the provided scoring can be parsed as a valid scorer.
+
+    Parameters
+    ----------
+    scoring : ScoringOptions | str | Scorer | Any
+        The scoring to check.
+
+    Returns
+    -------
+    bool
+        True if the scoring is a valid scorer, False otherwise.
+    """
+    if isinstance(scoring, Scorer):
+        return True
+    if isinstance(scoring, str) and scoring.lower() in scorers:
+        return True
+    return False
+
+
 def set_scorer(
-    scoring: ScoringOptions | str, scorer: Scorer, /, overwrite: bool = False
+    scoring: ScoringOptions | str, scorer: Scorer[Any], /, overwrite: bool = False
 ) -> None:
     """
     Set a scorer by name. If the name already exists, it will be overwritten if `overwrite` is True.
@@ -216,42 +283,107 @@ def set_scorer(
     scorers[scoring] = scorer
 
 
-def get_batch_scorer(batch_scoring: BatchScoringOptions = "median") -> BatchScorerFunc:
+def is_batch_scorer(scoring: BatchScoringOptions | str | float | Any, /) -> bool:
     """
-    Get a batch scoring function by name.
+    Check if the provided scoring can be parsed as a valid batch scorer.
 
     Parameters
     ----------
-    batch_scoring : Literal["mean", "median", "max", "min"] | float, default="median"
-        The name of the batch scoring function to retrieve. The name is case-insensitive.
-        If a float is provided, it will be used as a quantile (between 0 and 1).
+    scoring : BatchScoringOptions | str | float | Any
+        The scoring to check.
 
     Returns
     -------
-    Callable[[Sequence[float]], float]
-        The requested batch scoring function.
+    bool
+        True if the scoring is a valid batch scorer, False otherwise.
+    """
+    if isinstance(scoring, float) and scoring >= 0 and scoring <= 1:
+        return True
+    if isinstance(scoring, str):
+        if scoring.lower() in {"mean", "median", "max", "min"}:
+            return True
+    return False
+
+
+def digest_batch_scores(
+    scores: NDArray[np.float64] | ArrayLike | NestedSequence,
+    batch_scoring: BatchScoringOptions | str = "median",
+    batch_weight: ArrayLikeT | None = None,
+) -> float:
+    """
+    Get the mean/median/max/min/... score digest from a sequence of scores.
+
+    Parameters
+    ----------
+    scores : NDArray[np.float64] | ArrayLike
+        The sequence of scores to digest/summarize.
+    batch_scoring : Literal["mean", "median", "max", "min"] | float, default="median"
+        The name of the batch scoring function to retrieve. The name is case-insensitive.
+
+        - `mean`: return the mean of the scores.
+        - `median`: return the median of the scores.
+        - `max`: return the maximum of the scores.
+        - `min`: return the minimum of the scores.
+        - *float*: If a float is provided, it will be used as a quantile. The value must be between
+          0 and 1, inclusive.
+
+    batch_weight : ArrayLikeT | None, default=None
+        The weights to apply to each batch. If None, all batches are weighted equally.
+
+    Returns
+    -------
+    float
+        The digest of the scores.
 
     Raises
     ------
     ValueError
         If the provided `batch_scoring` is not recognized.
     """
-    if isinstance(batch_scoring, str):
-        match batch_scoring.lower():
-            case "mean":
-                return np.mean  # type: ignore
-            case "median":
-                return np.median  # type: ignore
-            case "max":
-                return np.max  # type: ignore
-            case "min":
-                return np.min  # type: ignore
-            case _:
-                raise ValueError(f"Unknown batch scoring method: {batch_scoring!r}")
+    all_scores = np.asarray(scores, dtype=np.float64).flatten()
+    if len(all_scores) == 0:
+        raise ValueError("Scores array is empty.")
 
-    if isinstance(batch_scoring, (int, float)):
-        if not (0 <= batch_scoring <= 1):
-            raise ValueError("Quantile must be between 0 and 1.")
-        return partial(np.quantile, q=batch_scoring)  # type: ignore
+    if batch_weight is None:
+        weights = None
+    else:
+        weights = np.asarray(batch_weight, dtype=np.float64).flatten()
+        if len(weights) != len(all_scores):
+            raise ValueError("Batch weight must be the same length as scores.")
 
-    raise ValueError(f"Invalid batch scoring method: {batch_scoring!r}")
+    # for non-finite numbers, use a small value
+    finite_mask = np.isfinite(all_scores)
+    if not np.any(finite_mask):
+        return float("-inf")
+
+    all_scores[~finite_mask] = (
+        1.5 * np.min(all_scores[finite_mask]) - np.max(all_scores[finite_mask]) / 2
+    )
+
+    with np.errstate(**config.np_errstate):
+        if len(all_scores) == 1:
+            return float(all_scores[0])
+        elif isinstance(batch_scoring, str):
+            match batch_scoring.lower():
+                case "mean":
+                    val = float(np.average(all_scores, weights=weights))
+                case "median":
+                    val = float(np.quantile(all_scores, 0.5, weights=weights))
+                case "max":
+                    val = float(np.max(all_scores))
+                case "min":
+                    val = float(np.min(all_scores))
+                case _:
+                    raise ValueError(f"Unknown batch scoring method: {batch_scoring!r}")
+
+        elif isinstance(batch_scoring, (int, float)):
+            if not (0 <= batch_scoring <= 1):
+                raise ValueError("Quantile must be between 0 and 1.")
+            val = float(np.quantile(all_scores, batch_scoring, weights=weights))
+
+        else:
+            raise ValueError(f"Invalid batch scoring method: {batch_scoring!r}")
+
+    if not np.isfinite(val):
+        return float("-inf")
+    return val

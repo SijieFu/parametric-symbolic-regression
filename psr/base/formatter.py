@@ -17,17 +17,21 @@ class Formatter:
     template : str
         The template string to use for formatting. For example, for an addition, the template should
         be `{0} + {1}` or `{} + {}`.
+
         - Do NOT use curly brackets for non-formatting purposes.
         - Do not mix manual and automatic field numbering.
         - Only include ordered numbers in the curly brackets. `"{name}".format(name="psr")` is not
-        supported.
+          supported.
+
     protection_rules : Sequence[bool], optional
         The protection rules to apply to the formatted string. The number of rules should correspond
         to the number of format placeholders in the `template`.
+
         - For example, for a multiplication with the template `{0} * {1}`, the protection rules
-        should be `(True, True)`, since if `{0}` or `{1}` is a complex expression, it should be
-        protected with brackets first.
+          should be `(True, True)`, since if `{0}` or `{1}` is a complex expression, it should be
+          protected with brackets first.
         - Some other operations do not require protection, such as `exp({0})`, `max({0}, {1})`.
+
     needs_protection : bool, optional (default=True)
         Whether the formatted string needs protection before being integrated with other formatters.
         For example, if the root template is `{0} * {1}`, and the current formatter does not need
@@ -63,8 +67,8 @@ class Formatter:
         n_rules = len(self.protection_rules)
         if n_args != n_rules:
             raise ValueError(
-                f"Invalid protection rules. The number of protection rules (n={n_rules}) must match "
-                f"the number of format placeholders (n={n_args})."
+                f"Invalid protection rules. The number of protection rules (n={n_rules}) "
+                f"must match the number of format placeholders (n={n_args})."
             )
         self.n_args = n_args
 

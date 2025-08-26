@@ -5,6 +5,7 @@ typing
 from typing import (
     Any,
     Callable,
+    Generator,
     Literal,
     Protocol,
     Self,
@@ -26,10 +27,13 @@ class _ArrayLike(Protocol):
 
     def __len__(self) -> int: ...
 
+    def __iter__(self) -> Generator[Any, Any, Any]: ...
+
     # @property
     # def shape(self) -> Sequence[int]: ...
 
 
+NestedSequence: TypeAlias = Sequence["Number | NestedSequence"]
 ArrayLike: TypeAlias = _ArrayLike | NDArray[Any]
 RngGeneratorSeed: TypeAlias = (
     int
@@ -122,3 +126,4 @@ ExpressionHow: TypeAlias = (
 # scoring options
 ScoringOptions: TypeAlias = Literal["mae", "mse", "rmse", "r2"]
 BatchScoringOptions: TypeAlias = Literal["mean", "median", "max", "min"] | float
+RankingOptions: TypeAlias = Literal["softmax", "power", "rank", "linear"]

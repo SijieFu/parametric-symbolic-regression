@@ -7,8 +7,10 @@ from typing import Any, Callable, Literal, NoReturn, Sequence, TypeVar, overload
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.special import softmax
 
-from .typing import ExpressionHow
+from .config import config
+from .typing import ExpressionHow, RankingOptions
 
 T = TypeVar("T")
 
@@ -137,7 +139,7 @@ def compute_n_cpus(n_jobs: int | None = None) -> int:
     Returns
     -------
     int
-        The integer number of CPUs to use.
+        The integer number of CPUs to use, between 1 and the number of available CPUs.
     """
     n_max = cpu_count()
 
@@ -148,3 +150,74 @@ def compute_n_cpus(n_jobs: int | None = None) -> int:
         n_jobs = max(1, n_max + 1 + n_jobs)
 
     return min(n_jobs, n_max)
+
+
+def scores_to_weights(
+    scores: NDArray[np.float64] | Sequence[float],
+    method: RankingOptions = "softmax",
+    temperature: float = 1.0,
+    power: float = 2.0,
+    eps: float = 1e-12,
+) -> NDArray[np.float64] | NDArray[np.int64]:
+    """
+    Map scores (higher = better) -> selection weights summing to 1.
+
+    Parameters
+    ----------
+    scores : NDArray[np.float64] | Sequence[float]
+        The input scores to convert to weights.
+    method : Literal["softmax", "power", "rank", "linear"], default="softmax"
+        The method to use for converting scores to weights.
+    temperature : float, default=1.0
+        The temperature parameter for the softmax function.
+    power : float, default=2.0
+        The power parameter for the power method.
+    eps : float, default=1e-12
+        A small value to avoid division by zero.
+
+    Returns
+    -------
+    NDArray[np.float64] | NDArray[np.int64]
+        The resulting weights.
+    """
+
+    scores = np.array(scores, dtype=np.float64)
+    if scores.ndim != 1:
+        scores = scores.flatten()
+
+    if scores.size == 0:
+        return np.empty((0,), dtype=np.float64)
+
+    # for non-finite numbers, use a small value
+    finite_mask = np.isfinite(scores)
+    if not np.any(finite_mask):
+        # uniform weights
+        return np.repeat(1 / scores.size, scores.size)
+
+    with np.errstate(**config.np_errstate):
+        _min, _max = np.min(scores[finite_mask]), np.max(scores[finite_mask])
+        _extra_min = 1.5 * _min - 0.5 * _max
+        if not np.isfinite(_extra_min):
+            _extra_min = _min
+        scores[~finite_mask] = _extra_min
+
+    if method == "softmax":
+        scores = scores / max(temperature, eps)
+        return softmax(scores)
+
+    if method == "power":
+        scores = scores - np.min(scores)
+        weights = np.power(scores + eps, power)
+        return weights / (np.sum(weights) + eps)
+
+    if method == "rank":
+        # higher score -> lower rank number -> higher weight
+        ranks = np.argsort(np.argsort(scores))
+        weights = np.power(len(scores) + 1 - ranks, power)
+        return weights / (np.sum(weights) + eps)
+
+    if method == "linear":
+        weights = scores - np.min(scores)
+        return weights / (np.sum(weights) + eps)
+
+    raise ValueError(f"Unknown method: {method!r}")

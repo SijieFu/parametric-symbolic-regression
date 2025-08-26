@@ -26,7 +26,7 @@ __version__ = "0.1.0"
 
 from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
 from .collection import PSRCollection
-from .config import config
+from .config import Config, config
 from .expression import Expression, ExpressionBuilder, ExpressionTracker
 from .func_unit import DelayedConstantReal, DelayedConstantPos, DelayedConstantNeg
 from .func_unit import (
@@ -35,7 +35,9 @@ from .func_unit import (
     get_constants,
     get_delayed_constants,
 )
-from .metrics import Scorer, get_batch_scorer, get_scorer, set_scorer
+from .logging import logger
+from .metrics import Scorer, digest_batch_scores, get_scorer, set_scorer
+from .psr import ParametricSR
 
 __all__ = [
     "Tree",
@@ -45,6 +47,7 @@ __all__ = [
     "Constant",
     "DelayedConstant",
     "PSRCollection",
+    "Config",
     "config",
     "Expression",
     "ExpressionBuilder",
@@ -56,8 +59,10 @@ __all__ = [
     "get_variables",
     "get_constants",
     "get_delayed_constants",
+    "logger",
     "Scorer",
-    "get_batch_scorer",
+    "digest_batch_scores",
     "get_scorer",
     "set_scorer",
+    "ParametricSR",
 ]

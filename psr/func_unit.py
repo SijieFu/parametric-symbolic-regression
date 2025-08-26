@@ -10,7 +10,6 @@ from .base import Operation, Variable, Constant, DelayedConstant
 from .typing import Number, OperationOptions
 
 NDArrayOrNumber: TypeAlias = NDArray[Any] | float
-
 dummy_func_unit: Constant = Constant(0, name="DUMMY", singleton=False)
 
 
@@ -129,7 +128,8 @@ def pow_(
     NDArray | float
         The element-wise result of raising the first argument to the power of the second.
     """
-    return np.pow(a, b)
+    res = np.pow(np.asarray(a), np.asarray(b))
+    return np.where(np.isfinite(res), res, np.nan)
 
 
 def neg_(a: NDArray[Any] | float, *args: NDArray[Any] | float) -> NDArray[Any] | float:
@@ -284,6 +284,7 @@ add = Operation(
     operation=add_,
     formatter=(r"{0} + {1}", (True, True), True),
     weight=2.0,
+    cost=1.0,
 )
 sub = Operation(
     "sub",
@@ -291,6 +292,7 @@ sub = Operation(
     operation=sub_,
     formatter=(r"{0} - {1}", (True, True), True),
     weight=2.0,
+    cost=1.0,
 )
 mul = Operation(
     "mul",
@@ -298,6 +300,7 @@ mul = Operation(
     operation=mul_,
     formatter=(r"{0} * {1}", (True, True), True),
     weight=2.0,
+    cost=1.0,
 )
 div = Operation(
     "div",
@@ -305,6 +308,7 @@ div = Operation(
     operation=div_,
     formatter=(r"{0} / {1}", (True, True), True),
     weight=2.0,
+    cost=1.0,
 )
 square = Operation(
     "square",
@@ -312,6 +316,7 @@ square = Operation(
     operation=square_,
     formatter=(r"{0} ^ 2", (True,), True),
     weight=1.0,
+    cost=1.0,
 )
 pow = Operation(
     "pow",
@@ -319,6 +324,7 @@ pow = Operation(
     operation=pow_,
     formatter=(r"{0} ^ {1}", (True, True), True),
     weight=1.0,
+    cost=2.0,
 )
 neg = Operation(
     "neg",
@@ -326,6 +332,7 @@ neg = Operation(
     operation=neg_,
     formatter=(r"-{0}", (True,), False),
     weight=1.0,
+    cost=1.0,
 )
 abs_op = Operation(
     "abs",
@@ -333,6 +340,7 @@ abs_op = Operation(
     operation=abs_,
     formatter=(r"|{0}|", (False,), False),  # no brackets needed in'n'out
     weight=0.25,
+    cost=1.0,
 )
 inv = Operation(
     "inv",
@@ -340,6 +348,7 @@ inv = Operation(
     operation=inv_,
     formatter=(r"1 / {0}", (True,), True),
     weight=0.5,
+    cost=1.0,
 )
 log = Operation(
     "log",
@@ -347,6 +356,7 @@ log = Operation(
     operation=log_,
     formatter=(r"log({0})", (False,), False),  # no brackets needed in'n'out
     weight=0.5,
+    cost=2.0,
 )
 exp = Operation(
     "exp",
@@ -354,6 +364,7 @@ exp = Operation(
     operation=exp_,
     formatter=(r"exp({0})", (False,), False),  # no brackets needed in'n'out
     weight=0.5,
+    cost=2.0,
 )
 sqrt = Operation(
     "sqrt",
@@ -361,6 +372,7 @@ sqrt = Operation(
     operation=sqrt_,
     formatter=(r"sqrt({0})", (False,), False),  # no brackets needed in'n'out
     weight=0.5,
+    cost=2.0,
 )
 sin = Operation(
     "sin",
@@ -368,6 +380,7 @@ sin = Operation(
     operation=sin_,
     formatter=(r"sin({0})", (False,), False),  # no brackets needed in'n'out
     weight=0.25,
+    cost=3.0,
 )
 cos = Operation(
     "cos",
@@ -375,6 +388,7 @@ cos = Operation(
     operation=cos_,
     formatter=(r"cos({0})", (False,), False),  # no brackets needed in'n'out
     weight=0.25,
+    cost=3.0,
 )
 
 builtin_operations: dict[OperationOptions, Operation[NDArray[Any]]] = {
@@ -399,30 +413,35 @@ builtin_operations: dict[OperationOptions, Operation[NDArray[Any]]] = {
 def get_operations(
     names: OperationOptions,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> Operation[NDArray[Any]]: ...
 @overload
 def get_operations(
     names: Sequence[OperationOptions] | None = None,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> list[Operation[NDArray[Any]]]: ...
 
 
 def get_operations(
     names: OperationOptions | Sequence[OperationOptions] | None = None,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> Operation[NDArray[Any]] | list[Operation[NDArray[Any]]]:
     """
     Get a list of built-in operations by their names and modify their weights.
+
+    If custom weights are specified, they will be used to alter **existing operations** in place,
+    if they were created previously and are in the class instance registry (`dict`).
 
     Parameters
     ----------
     names : OperationOptions | Sequence[OperationOptions] | None
         The names of the operations to retrieve. If None, all operations will be retrieved.
     weights : Sequence[int | float | None] | None
-        The weights to set the operations.
-
-    > If custom weights are specified, they will be used to alter **existing operations** in place,
-    if they were created previously and are in the class instance regictry (`dict`).
+        The weights to set/update the operations.
+    costs : Sequence[int | float | None] | None
+        The costs to set/update the operations.
 
     Returns
     -------
@@ -446,13 +465,17 @@ def get_operations(
 
     ops = [builtin_operations[name] for name in names]
 
-    if weights is None:
-        return ops[0] if return_single else ops
-
+    weights = weights or []
     for op, weight in zip(ops, weights):
         if weight is None:
             continue
         op.weight = weight
+
+    costs = costs or []
+    for op, cost in zip(ops, costs):
+        if cost is None:
+            continue
+        op.cost = cost
 
     return ops[0] if return_single else ops
 
@@ -463,6 +486,7 @@ def get_variables(
     no_span: Literal[True],
     names: str | Sequence[str | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> Variable[Any]: ...
 @overload
 def get_variables(
@@ -470,6 +494,7 @@ def get_variables(
     no_span: Literal[False] = False,
     names: str | Sequence[str | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> list[Variable[NDArray[Any]]]: ...
 @overload
 def get_variables(
@@ -477,6 +502,7 @@ def get_variables(
     no_span: bool = False,
     names: str | Sequence[str | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> list[Variable[NDArray[Any]]]: ...
 
 
@@ -485,34 +511,43 @@ def get_variables(
     no_span: bool = False,
     names: str | Sequence[str | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> Variable[NDArray[Any]] | list[Variable[NDArray[Any]]]:
     """
     Get a list of variables by their indices and modify their names/weights.
+
+    If custom names or weights are specified, they will be used to alter **existing variables** in
+    place, if they were created previously and are in the class instance registry (`dict`).
 
     Parameters
     ----------
     indices : int | Sequence[int]
         The max index or indices of the variables to retrieve.
+
         - `int`: The number of variables to retrieve/initialize. The indices will be [0, 1, ...,
-        n-1]. This should be the number of features to expect in the input data `X`.
+          n-1]. This should be the number of features to expect in the input data `X`.
 
             If `no_span` is true, the integer will be intepreted as a single 0-based index.
         - `Sequence[int]`: A specific list of indices to retrieve. Should be a subset of [0, 1, ...,
-        n-1], where `n` is the number of features to expect in the input data `X`.
+          n-1], where `n` is the number of features to expect in the input data `X`.
+
     no_span : bool
         If true and the `indices` is an integer, it will be interpreted as a single 0-based index,
         instead of spanning the range.
     names : str | Sequence[str]
         The prefix or names of the variables to retrieve.
+
         - `str`: The prefix name to use for variables. See `psr.base.func_unit.Variable.prefix` and
-        `psr.base.func_unit.IndexedFunction.prefix` for more details.
+          `psr.base.func_unit.IndexedFunction.prefix` for more details.
         - `Sequence[str | None]`: A specific list of names to use for variables. See
-        `psr.base.func_unit.Variable.name` for more details. The sequence will be padded with None
-        to match the length of the index sequence. *This should not be a single string*.
+          `psr.base.func_unit.Variable.name` for more details. The sequence will be padded with None
+          to match the length of the index sequence. *This should not be a single string*.
         - `None`: If no name is provided, the default prefix `X` will be used.
 
-    > If custom names or weights are specified, they will be used to alter **existing variables** in
-    place, if they were created previously and are in the class instance regictry (`dict`).
+    weights : Sequence[int | float | None] | None
+        The weights to set/update the variables.
+    costs : Sequence[int | float | None] | None
+        The costs to set/update the variables.
 
     Returns
     -------
@@ -548,16 +583,16 @@ def get_variables(
     else:
         names = names[:n]
 
-    if weights is None:
-        weights = []
-    else:
-        weights = weights[:n]
+    weights = (weights or [])[:n]
+    costs = (costs or [])[:n]
 
-    for op, name, weight in zip_longest(vars, names, weights):
+    for op, name, weight, cost in zip_longest(vars, names, weights, costs):
         if name is not None:
             op.name = name
         if weight is not None:
             op.weight = weight
+        if cost is not None:
+            op.cost = cost
 
     return vars[0] if return_single else vars
 
@@ -568,6 +603,7 @@ def get_constants(
     names: Sequence[str | None] | None = None,
     protections: Sequence[bool | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> Constant[NDArray[Any]]: ...
 @overload
 def get_constants(
@@ -575,6 +611,7 @@ def get_constants(
     names: Sequence[str | None] | None = None,
     protections: Sequence[bool | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> list[Constant[NDArray[Any]]]: ...
 
 
@@ -583,9 +620,13 @@ def get_constants(
     names: Sequence[str | None] | None = None,
     protections: Sequence[bool | None] | None = None,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> Constant[NDArray[Any]] | list[Constant[NDArray[Any]]]:
     """
     Get a list of constants by their values.
+
+    If custom names or weights are specified, they will be used to alter **existing constants** in
+    place, if they were created previously and are in the class instance registry (`dict`).
 
     Parameters
     ----------
@@ -602,9 +643,8 @@ def get_constants(
         and use the default name instead (recommended).
     weights : Sequence[int | float | None] | None
         The weights to assign to the constants.
-
-    > If custom names or weights are specified, they will be used to alter **existing constants** in
-    place, if they were created previously and are in the class instance regictry (`dict`).
+    costs : Sequence[int | float | None] | None
+        The costs to assign to the constants.
 
     Returns
     -------
@@ -631,13 +671,18 @@ def get_constants(
     names = [] if names is None else names[:n]
     protections = [] if protections is None else protections[:n]
     weights = [] if weights is None else weights[:n]
-    for c, name, protection, weight in zip_longest(cs, names, protections, weights):
+    costs = [] if costs is None else costs[:n]
+    for c, name, protection, weight, cost in zip_longest(
+        cs, names, protections, weights, costs
+    ):
         if name is not None:
             c.name = name
             if protection is not None:
                 c.needs_protection = protection
         if weight is not None:
             c.weight = weight
+        if cost is not None:
+            c.cost = cost
 
     return cs[0] if return_single else cs
 
@@ -649,15 +694,32 @@ class DelayedConstantPos(
     initial_guess=1.0,
     bounds=(0, None),
     weight=1.0,
+    cost=2.0,
 ):
+    """
+    :class:`DelayedConstant` with positive initial guess and bounds.
+    """
+
     pass
 
 
 # method 2: built-in subclass creation with the class method
 DelayedConstantNeg = DelayedConstant[NDArray[Any]].create_subclass(
-    "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0), weight=1.0
+    "DelayedConstantNeg",
+    prefix="C_n",
+    initial_guess=-1.0,
+    bounds=(None, 0),
+    weight=1.0,
+    cost=2.0,
 )
+"""
+:class:`DelayedConstant` with negative initial guess and bounds.
+"""
+
 DelayedConstantReal = DelayedConstant[NDArray[Any]]  # alias for real-valued constants
+"""
+alias for :class:`psr.base.func_unit.DelayedConstant` (initial_guess=0., bounds=(None, None))
+"""
 
 DelayedConstantOptions: TypeAlias = Literal["C", "C_p", "C_n"] | str
 SequenceOfDelayedConstantOptions: TypeAlias = (
@@ -672,17 +734,20 @@ SequenceOfDelayedConstantOptions: TypeAlias = (
 def get_delayed_constants(
     prefixes: DelayedConstantOptions,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> DelayedConstant[NDArray[Any]]: ...
 @overload
 def get_delayed_constants(
     prefixes: SequenceOfDelayedConstantOptions,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> list[DelayedConstant[NDArray[Any]]]: ...
 
 
 def get_delayed_constants(
     prefixes: DelayedConstantOptions | SequenceOfDelayedConstantOptions,
     weights: Sequence[int | float | None] | None = None,
+    costs: Sequence[int | float | None] | None = None,
 ) -> DelayedConstant[NDArray[Any]] | list[DelayedConstant[NDArray[Any]]]:
     """
     Get a list of delayed constants by their prefixes and modify their weights. You must create
@@ -690,23 +755,27 @@ def get_delayed_constants(
     ones.
 
     The builtin prefixes include:
+
     - `C`: :class:`psr.func_unit.DelayedConstant` (initial_guess=0., bounds=(None, None))
     - `C_p`: :class:`psr.func_unit.DelayedConstantPos` (initial_guess=1., bounds=(0., None))
     - `C_n`: :class:`psr.func_unit.DelayedConstantNeg` (initial_guess=-1., bounds=(None, 0.))
+
+    If custom weights are specified, they will be used to alter **existing delayed constants** in
+    place.
 
     Parameters
     ----------
     prefixes : DelayedConstantOptions | Sequence[DelayedConstantOptions]
         The prefixes of the delayed constants to retrieve.
+
         - `str`: The prefix name to use for the delayed constants.
         - `Sequence[str]`: A specific list of prefixes to use for the delayed constants.
 
         **Note**: Each prefix must correspond to an existing subclass of `DelayedConstant`.
     weights : Sequence[int | float | None] | None
-        The weights to set the delayed constants.
-
-    > If custom weights are specified, they will be used to alter **existing delayed constants** in
-    place.
+        The weights to set/update the delayed constants.
+    costs : Sequence[int | float | None] | None
+        The costs to set/update the delayed constants.
 
     Returns
     -------
@@ -738,11 +807,14 @@ def get_delayed_constants(
         dc_: DelayedConstant[NDArray[Any]] = cls()  # type: ignore
         dcs.append(dc_)
 
-    if weights is None:
-        return dcs[0] if return_single else dcs
-
+    weights = weights or []
     for dc, weight in zip(dcs, weights):
         if weight is not None:
             dc.weight = weight
+
+    costs = costs or []
+    for dc, cost in zip(dcs, costs):
+        if cost is not None:
+            dc.cost = cost
 
     return dcs[0] if return_single else dcs

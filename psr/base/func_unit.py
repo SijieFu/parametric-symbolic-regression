@@ -4,6 +4,7 @@ represents a node in a symbolic regression tree, encapsulating either an operati
 constant, or a delayed constant.
 
 For example, the function `y = x + 1` has three function units:
+
 - `x` (variable)
 - `1` (constant)
 - `+` (operation)
@@ -63,7 +64,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
     - `variable`: such as `x0`, `x1`, etc.
     - `constant`: deterministic constant values such as `1.0`, `3.14`, etc.
     - `delayed constant`: a constant variable that is determined at fit time when fitting the
-    function to data.
+      function to data.
 
     The generic type for a `FuncUnit` should typically be one of `np.ndarray`, `torch.Tensor`, or
     similar types that can represent array-like data for your input data (X and y). A function unit
@@ -88,7 +89,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
     - consider the `immutable` parameter and its implications for your subclass.
     - implement the `evaluate` method and follow the same signature as the base class.
     - implement the `reinit` method for getting a new **non-singleton** instance of the same
-    function unit.
+      function unit.
     """
 
     _immutable: ClassVar[bool] = True
@@ -193,10 +194,12 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
         Raises
         ------
         ValueError
+            A ValueError is raised if:
+
             - If the function unit is currently immutable.
             - If the new arity is not a non-negative integer.
         """
-        if self.is_immutable and hasattr(self, "_arity"):
+        if self.is_immutable and hasattr(self, "_arity") and not config.inplace_update_:
             raise self._mutation_error
 
         if new_arity < 0:
@@ -245,6 +248,43 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
                 "Weight must be a non-negative value."
             )
         self._weight = float(new_weight)
+
+    @property
+    def cost(self) -> int | float:
+        """
+        Get the cost/complexity of the function unit.
+
+        The cost must be positive.
+
+        Returns
+        -------
+        int | float
+            The cost of the function unit.
+        """
+        return self._cost
+
+    @cost.setter
+    def cost(self, new_cost: int | float) -> None:
+        """
+        ## Property Setter
+        Set the cost/complexity of the function unit.
+
+        Parameters
+        ----------
+        new_cost : int | float
+            The new cost/complexity of the function unit. This must be a positive value.
+
+        Raises
+        ------
+        ValueError
+            If the new cost is not positive.
+        """
+        if new_cost <= 0:
+            raise ValueError(
+                f"Invalid {self.__class__.__name__} function unit cost: {new_cost}. "
+                "Cost must be a positive value."
+            )
+        self._cost = float(new_cost)
 
     @property
     def protection_rules(self) -> Sequence[bool]:
@@ -585,7 +625,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
             The types of function units to look up, in order. By default, the order will be:
             `Operation`, `Variable`, `Constant`, `DelayedConstant`. First match is returned.
 
-            > Automatic parsing of `types` may fail if the user does not provide the correct types
+            Automatic parsing of `types` may fail if the user does not provide the correct types
             explicitly and implemented custom subclasses. Define types explicitly to avoid issues.
         custom_registry : dict[str | Number, FuncUnit[ArrayLikeT]]
             A custom registry to look up function units. This allows for dynamic identification
@@ -666,6 +706,7 @@ class FuncUnit(Generic[ArrayLikeT], ABC):
     def __eq__(self, other: Any) -> bool:
         """
         Check if two function units are equal. By default, they are considered equal if they
+
         - have the same class type
         - have the same name
         - have the same arity
@@ -794,6 +835,7 @@ class IndexedFuncUnit(ABC):
     Subclassing
     -----------
     When subclassing `IndexedFuncUnit`, you must provide the prefix either:
+
     - Use `SubClass(..., IndexedFuncUnit, prefix="your_prefix")`. *higher priority*
     - Define a class-level attribute `_prefix` with the desired prefix value in the subclass body.
 
@@ -906,6 +948,7 @@ class IndexedFuncUnit(ABC):
         ----------
         prefix : str (keyword-only)
             The new prefix to set for the indexed function unit, which should
+
             1. Be a valid Python identifier.
             2. Not end with a digit.
             3. Not conflict with existing prefixes.
@@ -974,9 +1017,11 @@ class IndexedFuncUnit(ABC):
         Raises
         ------
         ValueError
+            A ValueError is raised when
+
             - If `break_registry` is False - safety measure kicks in.
             - If the prefix is for another defined class. This can happen if the user used private
-            methods/properties or `break_registry` was performed.
+              methods/properties or `break_registry` was performed.
         """
         if not break_registry:
             raise ValueError(
@@ -1046,6 +1091,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         singleton: bool = True,
         no_warning: bool = False,
         weight: int | float = 1.0,
+        cost: int | float = 1.0,
     ) -> Self:
         """
         Singleton mode implementation for operations with the same name.
@@ -1064,6 +1110,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             elif (
                 any(x is not None for x in [arity, operation, formatter])
                 or weight != instance.weight
+                or cost != instance.cost
             ):
                 warnings.warn(
                     f"Operation '{name}' already exists. Returning existing instance. "
@@ -1087,6 +1134,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         singleton: bool = True,
         no_warning: bool = False,
         weight: int | float = 1.0,
+        cost: int | float = 1.0,
     ) -> None:
         """
         Initialize the operation with a callable that defines the operation's behavior. Note that
@@ -1108,8 +1156,8 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
 
             - The callable must have `**kwargs` to allow for flexible argument passing.
             - The callable must be serializable using `pickle`, which means it cannot be a lambda
-            function or a nested function. If you need to use a lambda function, you can serialize
-            it using `dill` or `cloudpickle` to ensure it can be pickled and unpickled correctly.
+              function or a nested function. If you need to use a lambda function, you can serialize
+              it using `dill` or `cloudpickle` to ensure it can be pickled and unpickled correctly.
 
             Must be provided when initializing a new or non-singleton operation.
         formatter : Formatter | tuple[str, Sequence[bool], bool] | None
@@ -1118,9 +1166,10 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
 
             See the `Formatter` class in :class:`psr.base.formatter.Formatter` for more details. If
             a tuple is provided, it should contain:
+
             - `template: str`: The template string to use for formatting.
             - `protection_rules: Sequence[bool]`: The protection rules to apply to the formatted
-            string.
+              string.
             - `needs_protection: bool`: Whether the formatted string needs protection.
 
             Must be provided when initializing a new or non-singleton operation.
@@ -1139,12 +1188,16 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
             The weight of the operation in all `Operation` instances. This is used for randomization
             purposes in the genetic programming process for symbolic regression.  Should be
             non-negative.
+        cost : int | float, default=1.0
+            The cost/complexity of the operation. This is used to penalize more complex operations
+            during the genetic programming process. Should be a positive value.
 
         Raises
         ------
         RuntimeError
             - If the instance could not be created.
         ValueError
+
             - If the name is not a valid Python identifier.
             - If the operation is not callable.
             - If the operation does not have at least `arity` arguments.
@@ -1170,6 +1223,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
                 formatter = Formatter(*formatter)
             self.formatter = formatter
             self.weight = weight
+            self.cost = cost
         except Exception as e:
             self.__class__.remove_instance(self.key, self, error="ignore")
             raise e
@@ -1201,12 +1255,13 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         Raises
         ------
         ValueError
+
             - If the instance is immutable.
             - If the value is not a valid Python identifier.
             - If the value ends with a digit.
             - If there is a conflict with an existing instance.
         """
-        if self.is_immutable and hasattr(self, "_name"):
+        if self.is_immutable and hasattr(self, "_name") and not config.inplace_update_:
             raise self._mutation_error
 
         if not new_name.isidentifier() or new_name[-1].isdigit():
@@ -1295,12 +1350,17 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         Raises
         ------
         ValueError
+
             - If the value is not callable.
             - If the value does not have at least `arity` arguments.
             - If the value does not have a valid Python identifier name.
             - If the value is not serializable using `pickle`.
         """
-        if self.is_immutable and hasattr(self, "_operation"):
+        if (
+            self.is_immutable
+            and hasattr(self, "_operation")
+            and not config.inplace_update_
+        ):
             raise self._mutation_error
 
         if not callable(value):
@@ -1486,6 +1546,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
     def __eq__(self, other: object) -> bool:
         """
         Check if two operations are equal. Two operations are only equal if they have
+
         - (are of the same type)
         - the same arity
         - the same operation
@@ -1541,7 +1602,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
                 self.formatter.to_tuple(),
                 sgl,
             ),
-            {"weight": self.weight},
+            {"_weight": self._weight, "_cost": self._cost},
         )
 
 
@@ -1580,6 +1641,7 @@ class Variable(
         singleton: bool = True,
         no_warning: bool = False,
         weight: int | float = 1.0,
+        cost: int | float = 1.0,
     ) -> Self:
         """
         Singleton mode implementation for variables with the same index
@@ -1596,7 +1658,9 @@ class Variable(
             if no_warning or config.multiprocessing_ or config.inplace_update_:
                 pass
             elif (
-                any(x is not None for x in [prefix, name]) or weight != instance.weight
+                any(x is not None for x in [prefix, name])
+                or weight != instance.weight
+                or cost != instance.cost
             ):
                 warnings.warn(
                     f"Variable with index '{index}' already exists. Returning existing instance. "
@@ -1617,6 +1681,7 @@ class Variable(
         singleton: bool = True,
         no_warning: bool = False,
         weight: int | float = 1.0,
+        cost: int | float = 1.0,
     ) -> None:
         """
         Initialize the variable with its index.
@@ -1629,10 +1694,12 @@ class Variable(
             The **prefix** name of variables. All variables share the same prefix. A variable will
             have a name formatted as "{prefix}{index+1}" where `{index}` is the variable's `index`,
             unless a specified `name` is provided.
+
             - If None, the default prefix will be used with no update (original default is `X`).
             - If string, the prefix must be a valid Python identifier, preferably just a single
-            uppercase letter. This will change the default prefix for **all** variables, including
-            those created in the past and future.
+              uppercase letter. This will change the default prefix for **all** variables, including
+              those created in the past and future.
+
         name : str | None
             The name of the variable. If None, a default name using the prefix will be generated.
             The name must be a valid Python identifier, if provided.
@@ -1654,6 +1721,9 @@ class Variable(
             The weight of the variable in all `Variable` instances. This is used for randomization
             purposes in the genetic programming process for symbolic regression.  Should be
             non-negative.
+        cost : int | float, default=1.0
+            The cost of the variable in all `Variable` instances. This is used for regularization
+            in the genetic programming process for symbolic regression. Should be non-negative.
         """
         if hasattr(self, "_index") and not config.inplace_update_:
             # the instance was initialized before and inplace update is requested
@@ -1665,6 +1735,7 @@ class Variable(
                 self.set(prefix=prefix)
             self.name = name
             self.weight = weight
+            self.cost = cost
         except Exception as e:
             self.__class__.remove_instance(self.key, self, error="ignore")
             raise e
@@ -1695,10 +1766,11 @@ class Variable(
         Raises
         ------
         ValueError
+
             - If the variable is immutable.
             - If the value is not a non-negative integer.
         """
-        if self.is_immutable and hasattr(self, "_index"):
+        if self.is_immutable and hasattr(self, "_index") and not config.inplace_update_:
             raise self._mutation_error
 
         if value < 0:
@@ -1748,6 +1820,7 @@ class Variable(
         Raises
         ------
         ValueError
+
             - If the new name is not a valid Python identifier.
             - If the new name ends with a digit.
         """
@@ -1962,7 +2035,7 @@ class Variable(
         return (
             self.__class__,
             (self._index, self._prefix, self._name, sgl),
-            {"weight": self._weight},
+            {"_weight": self._weight, "_cost": self._cost},
         )
 
 
@@ -1993,6 +2066,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         singleton: bool = True,
         no_warning: bool = False,
         weight: int | float = 1.0,
+        cost: int | float = 1.0,
     ) -> Self:
         """
         singleton mode implementation for constants with the same **value**
@@ -2012,6 +2086,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
                 name is not None
                 or needs_protection != instance.needs_protection
                 or weight != instance.weight
+                or cost != instance.cost
             ):
                 warnings.warn(
                     f"Constant with value {value} already exists. Returning existing instance. "
@@ -2032,6 +2107,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         singleton: bool = True,
         no_warning: bool = False,
         weight: int | float = 1.0,
+        cost: int | float = 1.0,
     ) -> None:
         """
         Initialize the constant with its value.
@@ -2064,6 +2140,9 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             The weight of the constant in all `Constant` instances. This is used for randomization
             purposes in the genetic programming process for symbolic regression. Should be
             non-negative.
+        cost : int | float, default=1.0
+            The cost of the constant in all `Constant` instances. This is used for regularization
+            in the genetic programming process for symbolic regression. Should be non-negative.
         """
         if hasattr(self, "_value") and not config.inplace_update_:
             # the instance was initialized before and inplace update is requested
@@ -2074,6 +2153,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
             self.name = name
             self.needs_protection = needs_protection
             self.weight = weight
+            self.cost = cost
         except Exception as e:
             self.__class__.remove_instance(self.key, self, error="ignore")
             raise e
@@ -2144,10 +2224,11 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         Raises
         ------
         ValueError
+
             - If the instance is immutable.
             - If there is a conflict with an existing constant.
         """
-        if self.is_immutable and hasattr(self, "_value"):
+        if self.is_immutable and hasattr(self, "_value") and not config.inplace_update_:
             raise self._mutation_error
 
         # check if the value is finite
@@ -2396,7 +2477,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         return (
             self.__class__,
             (self._value, self._name, self._needs_protection, self._weight, sgl),
-            {"weight": self._weight},
+            {"_weight": self._weight, "_cost": self._cost},
         )
 
 
@@ -2435,10 +2516,12 @@ class DelayedConstant(
         The **prefix** name of delayed constants. All delayed constants share the same prefix. A
         delayed constant will have a name formatted as "{prefix}{index+1}" if `index` is set, or
         just "{prefix}" if `index` is not set.
+
         - If None, the default prefix will be used with no update (original default is `C`).
         - If string, the prefix must be a valid Python identifier, preferably just a single
-        uppercase letter. This will change the default prefix for **all** delayed constants,
-        including those created in the past and future.
+          uppercase letter. This will change the default prefix for **all** delayed constants,
+          including those created in the past and future.
+
     initial_guess : Number, default=0.0
         The initial guess value for the delayed constant. This value is used as the starting point
         for optimization during the fitting process. Must be a finite number.
@@ -2457,17 +2540,19 @@ class DelayedConstant(
     --------
     >>> # 1. use explicit subclassing - no type hint though
     >>> class DelayedConstantPos(
-    >>>     DelayedConstant, prefix="C_p", initial_guess=1.0, bounds=(0, None), weight=1.0
+    >>>     DelayedConstant, prefix="C_p", initial_guess=1.0, bounds=(0, None),
+    >>>     weight=1.0, cost=2.0
     >>> ):
     >>>     pass
     >>> # 2. use built-in class method with type hint
     >>> DelayedConstantNeg = DelayedConstant.create_subclass(
-    >>>     "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0), weight=1.0
+    >>>     "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0),
+    >>>     weight=1.0, cost=2.0
     >>> )
     >>> # 3. use __new__
     >>> delayed_constant_small = DelayedConstant(
     >>>     prefix="C_s", class_name="DelayedConstantSmall", initial_guess=0.0, bounds=(-10, 10),
-    >>>     weight=1.0,
+    >>>     weight=1.0, cost=2.0
     >>> )  # this will be an instance of `DelayedConstantSmall`
     """
 
@@ -2475,6 +2560,7 @@ class DelayedConstant(
     _initial_guess: Number = 0.0
     _bounds: tuple[Number | None, Number | None] = (None, None)
     _weight: Number = 1.0
+    _cost: Number = 2.0
 
     def __init_subclass__(
         cls,
@@ -2482,6 +2568,7 @@ class DelayedConstant(
         initial_guess: Number = 0.0,
         bounds: tuple[Number | None, Number | None] = (None, None),
         weight: Number = 1.0,
+        cost: Number = 2.0,
         **kwargs: Any,
     ) -> None:
         """
@@ -2503,6 +2590,8 @@ class DelayedConstant(
             The lower and upper bounds for the delayed constant.
         weight : Number, default=1.0
             The weight of the delayed constant. Should be non-negative.
+        cost : Number, default=2.0
+            The cost/complexity of the delayed constant. Should be non-negative.
 
         See Also
         --------
@@ -2527,6 +2616,10 @@ class DelayedConstant(
             raise ValueError("Weight must be a non-negative number.")
         cls._weight = weight
 
+        if cost < 0:
+            raise ValueError("Cost must be a non-negative number.")
+        cls._cost = cost
+
         # check if there is any `DelayedConstant` with the same initial guess and bounds
         for sub in IndexedFuncUnit._prefix_dict.values():
             if config.inplace_update_:
@@ -2547,7 +2640,7 @@ class DelayedConstant(
             ):
                 continue
 
-            initial_guess = np.clip(initial_guess, low, high).item()
+            initial_guess = float(np.clip(initial_guess, low, high))
             if not np.isclose(sub._initial_guess, initial_guess):
                 continue
 
@@ -2567,7 +2660,8 @@ class DelayedConstant(
         prefix: str,
         initial_guess: Number,
         bounds: tuple[Number | None, Number | None],
-        weight: int | float = 1.0,
+        weight: Number = 1.0,
+        cost: Number = 2.0,
     ) -> Type["DelayedConstant[ArrayLikeT]"]:
         """
         Dynamically create and return a new subclass of DelayedConstant.
@@ -2586,10 +2680,12 @@ class DelayedConstant(
             The lower and upper bounds for the delayed constant. The default for the original class
             is (None, None). When making a new subclass, this should be a different value.
 
-            > At least one of `initial_guess` or `bounds` should be different from the original
-            class, and other defined subclasses before the creation.
+            At least one of `initial_guess` or `bounds` should be different from the original class,
+            and other defined subclasses before the creation.
         weight : Number, default=1.0 (keyword-only)
             The weight of the delayed constant. Should be non-negative.
+        cost : Number, default=2.0 (keyword-only)
+            The cost/complexity of the delayed constant. Should be non-negative.
 
         Returns
         -------
@@ -2622,6 +2718,7 @@ class DelayedConstant(
             initial_guess=initial_guess,
             bounds=bounds,
             weight=weight,
+            cost=cost,
         )
         # Register the class in the module's global namespace
         setattr(module, name, new_class)
@@ -2633,7 +2730,8 @@ class DelayedConstant(
         class_name: str | None = None,
         initial_guess: Number | None = None,
         bounds: tuple[Number | None, Number | None] | None = None,
-        weight: int | float = 1.0,
+        weight: Number = 1.0,
+        cost: Number = 2.0,
     ) -> Self | "DelayedConstant[ArrayLikeT]":
         """
         Create a new instance if no argument is provided or dynamically create a new subclass with
@@ -2674,6 +2772,7 @@ class DelayedConstant(
                 setattr(instance, "class_name_", class_name)
                 setattr(instance, "prefix_", prefix)
                 setattr(instance, "weight_", weight)
+                setattr(instance, "cost_", cost)
                 return instance
             else:
                 # not in sandbox mode - must be unique
@@ -2712,11 +2811,13 @@ class DelayedConstant(
             initial_guess=initial_guess,
             bounds=bounds,
             weight=weight,
+            cost=cost,
         )()
         if conflict_found and not config.inplace_update_:
             setattr(instance, "class_name_", class_name_original)
             setattr(instance, "prefix_", prefix_original)
             setattr(instance, "weight_", weight)
+            setattr(instance, "cost_", cost)
         return instance
 
     def __init__(
@@ -2725,7 +2826,8 @@ class DelayedConstant(
         class_name: str | None = None,
         initial_guess: Number | None = None,
         bounds: tuple[Number | None, Number | None] | None = None,
-        weight: int | float = 1.0,
+        weight: Number = 1.0,
+        cost: Number = 2.0,
     ) -> None:
         """
         Create a new instance if no argument is provided or dynamically create a new subclass with
@@ -2752,8 +2854,10 @@ class DelayedConstant(
             The initial guess for the delayed constant to create a new subclass.
         bounds : tuple[Number | None, Number | None] | None
             The bounds for the delayed constant to create a new subclass.
-        weight : int | float
-            The weight for the delayed constant to create a new subclass.
+        weight : Number
+            The weight for the delayed constant to create a new subclass. Should be non-negative.
+        cost : Number
+            The cost for the delayed constant to create a new subclass. Should be non-negative.
 
         See Also
         --------
@@ -2863,6 +2967,8 @@ class DelayedConstant(
         """
         Get the weight of the delayed constant. Only the class attribute can be accessed.
 
+        Setting the weight for an instance will affect **all instances** of the class.
+
         Returns
         -------
         Number
@@ -2889,6 +2995,40 @@ class DelayedConstant(
         if new_weight < 0:
             raise ValueError("Invalid weight: must be a non-negative number.")
         self.__class__._weight = new_weight
+
+    @property
+    def cost(self) -> Number:
+        """
+        Get the cost of the delayed constant. Only the class attribute can be accessed.
+
+        Setting the cost for an instance will affect **all instances** of the class.
+
+        Returns
+        -------
+        Number
+            The cost of the delayed constant.
+        """
+        return self.__class__._cost
+
+    @cost.setter
+    def cost(self, new_cost: Number) -> None:
+        """
+        ## Property Setter
+        Set the cost of the delayed constant. This will set the cost for the class attribute.
+
+        Parameters
+        ----------
+        new_cost : Number
+            The new cost for the delayed constant.
+
+        Raises
+        ------
+        ValueError
+            If the new cost is not a non-negative number.
+        """
+        if new_cost < 0:
+            raise ValueError("Invalid cost: must be a non-negative number.")
+        self.__class__._cost = new_cost
 
     @property
     def initial_guess(self) -> Number:
@@ -3263,6 +3403,13 @@ class DelayedConstant(
             return (cls, tuple(), state)
         return (
             cls,
-            (cls._prefix, cls.__name__, cls._initial_guess, cls._bounds),
+            (
+                cls._prefix,
+                cls.__name__,
+                cls._initial_guess,
+                cls._bounds,
+                cls._weight,
+                cls._cost,
+            ),
             state,
         )

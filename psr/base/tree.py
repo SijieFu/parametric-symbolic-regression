@@ -41,7 +41,8 @@ class Tree(Generic[T]):
     **NOTE**: Implementations of this class assume that the tree is a directed acyclic graph (DAG),
     with maximum in-degree equal to 1. Infinite loops can occur if this assumption is violated, such
     as when using this this class as an iterable with the `__iter__` method.
-    > Use the `is_tree` property to check if the tree is valid.
+
+    Use the `is_tree` property to check if the tree is valid.
     """
 
     def __init__(
@@ -72,7 +73,7 @@ class Tree(Generic[T]):
 
             **NOTE**: The child nodes will be automatically linked to this instance as their parent.
         reindex : bool = False
-
+            Whether to reindex the tree after initialization.
         """
         self.value = value
         self.idx = idx
@@ -99,8 +100,10 @@ class Tree(Generic[T]):
         ----------
         check_structure : bool, default=True
             Whether to check the tree structure before applying the custom validation.
+
             - If True, it checks if the tree structure is valid (i.e., it is a valid tree).
             - If False, it skips the structure check and only applies the custom validation.
+
         from_root : bool, default=True
             If True, the validation starts from the root node. If False, it starts from this node.
             In most cases, validation only makes sense when starting from the root node, as it
@@ -139,11 +142,11 @@ class Tree(Generic[T]):
         validate the current node and its children, not the entire subtree. The `validate` method
         handles the recursive validation of the entire subtree.
 
-        > **Note**: This method does not check the tree structure or index order. It is only used
-        for custom validation logic.
+        **Note**: This method does not check the tree structure or index order. It is only used for
+        custom validation logic.
 
-        > **Warning**: This method is called by the `validate` method, which checks the tree
-        structure and calls this method for each node.
+        **Warning**: This method is called by the `validate` method, which checks the tree structure
+        and calls this method for each node.
 
         Parameters
         ----------
@@ -351,9 +354,11 @@ class Tree(Generic[T]):
         ----------
         child : Self | int
             The child Tree instance or its index in the list of children to be removed.
+
             - If `child` is an instance of `Self`, it will be removed from the list of children.
             - If `child` is an integer, it will be treated as an index and the child at that index
-            will be removed.
+              will be removed.
+
         validate : bool, default=False
             If True, the root tree structure is validated after adding the child.
             The root tree is also re-indexed in depth-first search (DFS) order.
@@ -414,9 +419,11 @@ class Tree(Generic[T]):
         ----------
         old_child : Self | int
             The old child Tree instance or its index in the list of children to be replaced.
+
             - If `old_child` is an instance of `Self`, it will be replaced in the list of children.
             - If `old_child` is an integer, it will be treated as an index and the child at that
-            index will be replaced.
+              index will be replaced.
+
         new_child : Self
             The new child Tree instance to replace the old child.
         validate : bool, default=False
@@ -475,12 +482,15 @@ class Tree(Generic[T]):
         idx : int
             The index of the child node to retrieve.
         is_relative : bool, default=True
+
             - If True, the index is relative and does not depend on the stored index of the node
-            from `self.idx`.
+              from `self.idx`.
             - If False, the index is absolute and must match the stored index of the node from
-            `self.idx`.
+              `self.idx`.
+
         mode : Literal["local", "global"], default="local"
             The mode of indexing to use.
+
             - "local": Search in the subtree rooted at this node.
             - "global": Search in the entire tree, starting from the root.
 
@@ -519,14 +529,18 @@ class Tree(Generic[T]):
         value : Self
             The child node to set at the specified index.
         is_relative : bool, default=True
+
             - If True, the index is relative and does not depend on the stored index of the node
-            from `self.idx`.
+              from `self.idx`.
             - If False, the index is absolute and must match the stored index of the node from
-            `self.idx`.
+              `self.idx`.
+
         mode : Literal["local", "global"], default="local"
             The mode of indexing to use.
+
             - "local": Search in the subtree rooted at this node.
             - "global": Search in the entire tree, starting from the root.
+
         validate : bool, default=False
             If True, the root tree structure is validated after adding the child.
             The root tree is also re-indexed in depth-first search (DFS) order.
@@ -662,6 +676,7 @@ class Tree(Generic[T]):
         -----
         In certain cases, the subtree may be a valid tree, but the original root may still be
         invalid. For example, consider the following case:
+
         - A --> B
         - A --> C
         - B --> C
@@ -1032,6 +1047,7 @@ class Tree(Generic[T]):
         -------
         dict[int, int]
             A dictionary of widths at each level in the subtree rooted at this node.
+
             - The keys are the depths (starting from 0).
             - The values are the widths at that depth.
 
@@ -1283,8 +1299,10 @@ class Tree(Generic[T]):
         Parameters
         ----------
         plain : bool, default=False (keyword-only)
+
             - If False, return a list of node objects (`Tree` instances).
             - If True, return a list of node values instead of node objects.
+
         stringify : bool, default=False (keyword-only)
             If True, return a list of strings instead of node objects or values.
 
@@ -1467,12 +1485,15 @@ class Tree(Generic[T]):
         idx : int
             The index of the child node to retrieve and delete.
         is_relative : bool, default=True
+
             - If True, the index is relative and does not depend on the stored index of the node
-            from `self.idx`.
+              from `self.idx`.
             - If False, the index is absolute and must match the stored index of the node from
-            `self.idx`.
+              `self.idx`.
+
         mode : Literal["local", "global"], default="local"
             The mode of indexing to use.
+
             - "local": Search in the subtree rooted at this node.
             - "global": Search in the entire tree, starting from the root.
 

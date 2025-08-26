@@ -1,5 +1,8 @@
 .vscode
 /test.*
+nohup*
+/*.log
+/*.pkl
 
 # temporary ignore docs
 /docs

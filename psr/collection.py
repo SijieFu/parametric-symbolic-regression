@@ -5,7 +5,6 @@ units
 
 from collections import defaultdict
 from contextlib import contextmanager
-from functools import wraps
 from typing import (
     Any,
     Generator,
@@ -356,10 +355,12 @@ class Collection(Generic[KeyT, ValueT]):
         size : int | None, default=None
             The number of items to select. This is analogous to the `size` parameter in
             `numpy.random.Generator.choice`.
+
             - If None, a single item will be selected and returned; the elements in the returned
-            tuple will be for a single item.
+              tuple will be for a single item.
             - If `size` is specified, multiple items will be selected and returned; the elements
-            in the returned tuple will be an iterable of the selected items, even when `size=1`.
+              in the returned tuple will be an iterable of the selected items, even when `size=1`.
+
         replace : bool, default=True
             Whether to replace the selected items in the collection when selecting multiple items.
             Only applicable when `size` is specified and larger than 1.
@@ -372,6 +373,7 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
+
             - If the collection is invalid (mismatched lengths, invalid weights, empty, etc.)
             - If the collection is empty after slicing.
             - If the provided size is not positive.
@@ -400,6 +402,7 @@ class Collection(Generic[KeyT, ValueT]):
         """
         Check if the collection is valid. A collection is valid when the following conditions are
         all met:
+
         - keys, values, and weights are all present.
         - keys, values, and weights have the same length and not empty.
         - weights are non-negative and have at least one positive value.
@@ -408,6 +411,7 @@ class Collection(Generic[KeyT, ValueT]):
         ----------
         error : Literal["raise", "warn", "ignore"], optional
             The error handling strategy when the collection is invalid.
+
             - "raise": ValueError
             - "warn": UserWarning
             - "ignore": No action - no check will be performed.
@@ -547,8 +551,10 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
+
             - If the collection has mismatched lengths (keys/values/weights).
             - If the collection is invalid after the set operation.
+
         KeyError
             If the key is not found.
         IndexError
@@ -597,9 +603,11 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
+
             - If the collection has mismatched lengths (keys/values/weights).
             - If the weight is invalid (e.g., negative).
             - If the collection is invalid after the set operation.
+
         KeyError
             If the key is not found.
         IndexError
@@ -656,10 +664,12 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
+
             - If the collection is immutable.
             - If the collection has mismatched lengths (keys/values/weights).
             - If the weight is invalid (e.g., negative).
             - If the collection is invalid after the insert operation.
+
         IndexError
             If the index is out of bounds.
 
@@ -728,8 +738,10 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
+
             - If the collection is immutable.
             - If the collection is invalid before or after popping.
+
         KeyError, IndexError
             If the key/index is not found in the collection and a default value is not provided.
         """
@@ -777,8 +789,10 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
+
             - If the collection is immutable.
             - If the collection is invalid before or after popping.
+
         IndexError
             If the index is out of bounds.
         """
@@ -943,6 +957,7 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
+
             - If the collection is invalid before or after setting.
             - If the provided weight is negative.
             - If the collection is immutable and a new key is being added.
@@ -1000,6 +1015,7 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
+
             - If the collection is immutable.
             - If the collection is invalid before or after deletion.
             - If the index cannot be found or parsed.
@@ -1063,6 +1079,7 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
+
             - If the collection is immutable.
             - If the key already exists in the collection.
             - If the collection is invalid before or after adding.
@@ -1120,6 +1137,7 @@ class Collection(Generic[KeyT, ValueT]):
         Raises
         ------
         ValueError
+
             - If the collection is immutable.
             - If a key does not exist in the collection.
             - If the collection is invalid before or after removal.
@@ -1293,6 +1311,14 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
 
     @property
     def key_attr(self) -> str:
+        """
+        The name of the attribute to use as the key in the collection for a function unit (`value`).
+
+        Returns
+        -------
+        str
+            The name of the attribute to use as the key in the collection.
+        """
         return self.__class__._key_attr
 
     def add(
@@ -1323,6 +1349,7 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
         TypeError
             If the function unit(s) are not of the expected type.
         ValueError
+
             - If the collection is corrupted before or after adding the function unit(s).
             - If any provided function unit is invalid.
         """
@@ -1367,6 +1394,7 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
         TypeError
             If the function unit(s) are not of the expected type.
         ValueError
+
             - If the collection is corrupted before or after removing the function unit(s).
             - If any provided function unit is invalid.
         """
@@ -1429,10 +1457,12 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
         size : int | None, default=None
             The number of items to select. This is analogous to the `size` parameter in
             `numpy.random.Generator.choice`.
+
             - If None, a single item will be selected and returned; the elements in the returned
-            tuple will be for a single item.
+              tuple will be for a single item.
             - If `size` is specified, multiple items will be selected and returned; the elements
-            in the returned tuple will be an iterable of the selected items, even when `size=1`.
+              in the returned tuple will be an iterable of the selected items, even when `size=1`.
+
         replace : bool, default=True
             Whether to replace the selected items in the collection when selecting multiple items.
             Only applicable when `size` is specified and larger than 1.
@@ -1450,6 +1480,7 @@ class FuncUnitCollection(Collection[KeyT, FuncUnitT], Generic[KeyT, FuncUnitT]):
         Raises
         ------
         ValueError
+
             - If the collection is invalid (mismatched lengths, invalid weights, empty, etc.)
             - If the collection is empty after slicing.
             - If the provided `size` is not larger than 0.
@@ -1477,7 +1508,7 @@ class OperationCollection(
     - `keys`: the `name` property of each operation.
     - `values`: the `Operation` instances themselves.
     - `weights`: the relative weights of each operation (default to the `weight` property of each
-    operation).
+      operation).
     """
 
     def express_add(
@@ -1521,14 +1552,14 @@ class VariableCollection(
     - `keys`: the `index` property of each variable.
     - `values`: the `Variable` instances themselves.
     - `weights`: the relative weights of each variable (default to the `weight` property of each
-    variable).
+      variable).
     """
 
     def express_add(
         self,
         indices: int | Sequence[int],
         **kwargs: Any,
-    ) -> Self:
+    ) -> None:
         """
         Express addition of variables with :func:`psr.func_unit.get_variables`.
 
@@ -1536,20 +1567,16 @@ class VariableCollection(
         ----------
         indices : int | Sequence[int]
             The max index or indices of the variables to retrieve.
+
             - `int`: The number of variables to retrieve/initialize. The indices will be [0, 1, ...,
-            n-1]. This should be the number of features to expect in the input data `X`.
+              n-1]. This should be the number of features to expect in the input data `X`.
             - `Sequence[int]`: A specific list of indices to retrieve. Should be a subset of [0, 1,
-            ..., n-1], where `n` is the number of features to expect in the input data `X`.
+              ..., n-1], where `n` is the number of features to expect in the input data `X`.
 
             The parsed variables will be added to the collection. They must be unique from existing
             variables in the collection and from each other.
         **kwargs : Any
             Additional keyword arguments to pass to :func:`psr.func_unit.get_variables`.
-
-        Returns
-        -------
-        Self
-            The updated collection.
 
         See Also
         --------
@@ -1557,9 +1584,9 @@ class VariableCollection(
         """
         vars = get_variables(indices=indices, **kwargs)
         vars = cast(Variable[ArrayLikeT] | list[Variable[ArrayLikeT]], vars)
-        return self.add(vars)
+        self.add(vars)
 
-    def cap(self, n_features: int, /) -> Self:
+    def cap(self, n_features: int, /) -> None:
         """
         Regulate the variables in the collection such that it only contains
         :class:`psr.func_unit.Variable` instances with indices from `0` to `<n_features> - 1`.
@@ -1572,11 +1599,6 @@ class VariableCollection(
             The number of features to keep in the collection. This should be the number of features
             to expect in the input data `X`.
 
-        Returns
-        -------
-        Self
-            The updated collection.
-
         Raises
         ------
         ValueError
@@ -1585,7 +1607,7 @@ class VariableCollection(
         if n_features <= 0:
             raise ValueError("Invalid number of features.")
         self.clear("ignore")
-        return self.express_add(n_features)
+        self.express_add(n_features)
 
 
 class ConstantCollection(
@@ -1601,7 +1623,7 @@ class ConstantCollection(
     - `keys`: the `value` property of each constant.
     - `values`: the `Constant` instances themselves.
     - `weights`: the relative weights of each constant (default to the `weight` property of each
-    constant).
+      constant).
     """
 
     def express_add(
@@ -1648,7 +1670,7 @@ class DelayedConstantCollection(
     - `keys`: the `prefix` property of each delayed constant (class).
     - `values`: the `DelayedConstant` instances themselves.
     - `weights`: the relative weights of each delayed constant (default to the `weight` property of
-    each delayed constant).
+      each delayed constant).
     """
 
     def express_add(
@@ -1813,6 +1835,7 @@ class PSRCollection(
         Raises
         ------
         ValueError
+
             - If the collection is immutable
             - If the collection has mismatched lengths
             - If the arity separator index out of bounds
@@ -2033,10 +2056,12 @@ class PSRCollection(
         size : int | None, default=None
             The number of items to select. This is analogous to the `size` parameter in
             `numpy.random.Generator.choice`.
+
             - If None, a single item will be selected and returned; the elements in the returned
-            tuple will be for a single item.
+              tuple will be for a single item.
             - If `size` is specified, multiple items will be selected and returned; the elements
-            in the returned tuple will be an iterable of the selected items, even when `size=1`.
+              in the returned tuple will be an iterable of the selected items, even when `size=1`.
+
         replace : bool, default=True
             Whether to replace the selected items in the collection when selecting multiple items.
             Only applicable when `size` is specified and larger than 1.
@@ -2103,10 +2128,12 @@ class PSRCollection(
         size : int | None, default=None
             The number of items to select. This is analogous to the `size` parameter in
             `numpy.random.Generator.choice`.
+
             - If None, a single item will be selected and returned; the elements in the returned
-            tuple will be for a single item.
+              tuple will be for a single item.
             - If `size` is specified, multiple items will be selected and returned; the elements
-            in the returned tuple will be an iterable of the selected items, even when `size=1`.
+              in the returned tuple will be an iterable of the selected items, even when `size=1`.
+
         replace : bool, default=True
             Whether to replace the selected items in the collection when selecting multiple items.
             Only applicable when `size` is specified and larger than 1.

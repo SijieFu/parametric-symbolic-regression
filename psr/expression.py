@@ -34,12 +34,19 @@ from scipy.optimize import minimize, OptimizeResult
 from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
 from .base.base import WeakInstanceRegistry
 from .base.exception import InvalidTreeError
-from .collection import PSRCollection
+from .collection import (
+    PSRCollection,
+    OperationCollection,
+    VariableCollection,
+    ConstantCollection,
+    DelayedConstantCollection,
+)
 from .config import config
 from .func_unit import dummy_func_unit
-from .metrics import Scorer, get_scorer
+from .metrics import Scorer, digest_batch_scores, get_scorer
 from .typing import (
     ArrayLike,
+    BatchScoringOptions,
     ExpressionHow,
     ExpressionEvolOptions,
     ExpressionInitOptions,
@@ -163,6 +170,20 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         if value < 0:
             raise ValueError("Number of delayed constants cannot be negative.")
         self._num_dcs = value
+
+    @property
+    def cost(self) -> float:
+        """
+        Returns the cost of the expression, which is the sum of the costs of all its nodes.
+
+        The cost must be positive.
+
+        Returns
+        -------
+        float
+            The cost of the expression.
+        """
+        return sum(child.cost for child in self.children) + self.func_unit.cost
 
     def custom_validate(
         self, node: FuncUnit[ArrayLikeT], children: Iterable[FuncUnit[ArrayLikeT]]
@@ -433,13 +454,18 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         --------
         psr.base.func_unit.FuncUnit.evaluate : the evaluation method for function units.
         """
+        if not np.all(np.isfinite(np.asarray(X))):
+            return float("nan")
         with np.errstate(**config.np_errstate):
-            return self.func_unit.forward(
+            result = self.func_unit.forward(
                 *(child.forward(X=X, C=C, **kwargs) for child in self.children),
                 X=X,
                 C=C,
                 **kwargs,
             )
+            if not np.all(np.isfinite(np.asarray(result))):
+                return float("nan")
+            return result
 
     def format(
         self,
@@ -593,7 +619,8 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         return evaluate
 
     def formulate_minimize(
-        self, scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse"
+        self,
+        minimize_scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
     ) -> ScipyMinimizeFunction[ArrayLikeT]:
         """
         Formulates the expression into a callable function for minimization. The callable will have
@@ -604,12 +631,15 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         Parameters
         ----------
+        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
             The scoring method to use for evaluating the fit. Can be a string or a custom Scorer
             object. If a string is provided, it should be one of the supported methods:
+
                 - "mae": Mean Absolute Error
                 - "mse": Mean Squared Error
                 - "rmse": Root Mean Squared Error
                 - "r2": R2 Score
+
             The scoring method will be modified so that the greater the better is enforced.
 
         Returns
@@ -618,14 +648,8 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             A callable function that takes the delayed constants/arguments, the input data `X`,
             target data `y`, and the sample weight `sample_weight`, and returns a float.
         """
-        if isinstance(scoring, str):
-            scorer = get_scorer(scoring)
-            if scorer is None:
-                raise ValueError(f"Unknown scoring method: {scoring}")
-        else:
-            scorer = scoring
-
-        num_dc = len(tuple(self.iter(DelayedConstant)))
+        if (scorer := get_scorer(minimize_scoring, None)) is None:
+            raise ValueError(f"Unknown scoring method: {minimize_scoring}")
 
         # tricking type hint
         local_scope: dict[str, ScipyMinimizeFunction[ArrayLikeT]] = {}
@@ -666,7 +690,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         *,
         sample_weight: ArrayLikeT | None = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
-        scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
+        minimize_scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
         random_state: RngGeneratorSeed = None,
         return_result: Literal[True],
@@ -679,7 +703,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         *,
         sample_weight: ArrayLikeT | None = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
-        scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
+        minimize_scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
         random_state: RngGeneratorSeed = None,
         return_result: Literal[False] = False,
@@ -692,7 +716,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         *,
         sample_weight: ArrayLikeT | None = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
-        scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
+        minimize_scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
         random_state: RngGeneratorSeed = None,
         return_result: bool = False,
@@ -705,7 +729,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         sample_weight: ArrayLikeT | None = None,
         *,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
-        scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
         random_state: RngGeneratorSeed = None,
         return_result: bool = False,
@@ -716,9 +740,9 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         Parameters
         ----------
         X : ArrayLikeT, 2-dimensional
-            The input data.
+            The input data (2D).
         y : ArrayLikeT, 1-dimensional
-            The target values.
+            The target values (1D).
         sample_weight : ArrayLikeT | None, default=None
             The weights for each sample in the fitting process. Should be 1-dimensional if provided.
         func_minimize : ScipyMinimizeFunction | None, default=None (keyword-only)
@@ -727,17 +751,19 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             signature. This is implemented so that the `formulate_minimize` method does not need to
             be repeated run when fitting the multiple sets of data.
 
-            `scoring` will be ignored if `func_minimize` is provided.
-        scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse" (keyword-only)
+            `minimize_scoring` will be ignored if `func_minimize` is provided.
+        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse" (keyword-only)
             The scoring method to use for evaluating the fit. Can be a string or a custom Scorer
             object. If a string is provided, it should be one of the supported methods:
+
                 - "mae": Mean Absolute Error
                 - "mse": Mean Squared Error
                 - "rmse": Root Mean Squared Error
                 - "r2": R2 Score
+
             The scoring method will be modified so that the greater the better is enforced.
 
-            If `func_minimize` is provided, the `scoring` will be ignored.
+            If `func_minimize` is provided, the `minimize_scoring` will be ignored.
         minimize_options : ScipyMinimizeOptions | None, default=None (keyword-only)
             Arguments to pass to the `scipy.optimize.minimize` function. Not all arguments are
             supported. Arguments such as `x0` and `bounds` are compiled automatically and cannot be
@@ -779,16 +805,19 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         if func_minimize is not None:
             func = func_minimize
         else:
-            func = self.formulate_minimize(scoring=scoring)
+            func = self.formulate_minimize(minimize_scoring)
 
         try:
             dcs = self.delayed_constants
+            bounds = [dc.bounds for dc in dcs]
             x0 = np.array([dc.initial_guess for dc in dcs])
             if config.initial_guess_noise_scale is not None:
                 x0 += np.random.default_rng(random_state).normal(
                     scale=abs(config.initial_guess_noise_scale), size=x0.shape
                 )
-            bounds = [dc.bounds for dc in dcs]
+            x0 = np.array(
+                [np.clip(x, min_, max_) for x, (min_, max_) in zip(x0, bounds)]
+            )
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", category=RuntimeWarning)
                 result: OptimizeResult | None = minimize(  # type: ignore
@@ -802,9 +831,8 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                 raise RuntimeError("Optimization produced non-finite values")
             for dc, x in zip(dcs, result.x):  # type: ignore
                 dc.fitted_value = float(x)  # type: ignore
-        except Exception as e:
+        except Exception:
             result = None
-            raise e
 
         if return_result:
             return self, result  # type: ignore
@@ -817,7 +845,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         Parameters
         ----------
         X : ArrayLikeT, 2-dimensional
-            The input data.
+            The input data (2D).
         **kwargs : Any
             Additional keyword arguments to pass to the prediction process in the `forward` method.
 
@@ -842,17 +870,72 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             raise ValueError("Model is not fitted yet.")
         return self.forward(X=X, C=None, **kwargs)
 
+    @overload
+    def fit_predict(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        sample_weight: ArrayLikeT | None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None,
+        minimize_scoring: ScoringOptions | str | Scorer,
+        minimize_options: ScipyMinimizeOptions | None,
+        random_state: RngGeneratorSeed,
+        return_result: Literal[True],
+        no_raise: bool = False,
+    ) -> tuple[ArrayLikeT | Number, OptimizeResult | None]: ...
+    @overload
     def fit_predict(
         self,
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
-        scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
         random_state: RngGeneratorSeed = None,
+        *,
+        return_result: Literal[True],
         no_raise: bool = False,
-    ) -> ArrayLikeT | Number:
+    ) -> tuple[ArrayLikeT | Number, OptimizeResult | None]: ...
+    @overload
+    def fit_predict(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        sample_weight: ArrayLikeT | None = None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: Literal[False] = False,
+        no_raise: bool = False,
+    ) -> ArrayLikeT | Number: ...
+    @overload
+    def fit_predict(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        sample_weight: ArrayLikeT | None = None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: bool = False,
+        no_raise: bool = False,
+    ) -> ArrayLikeT | Number | tuple[ArrayLikeT | Number, OptimizeResult | None]: ...
+
+    def fit_predict(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        sample_weight: ArrayLikeT | None = None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: bool = False,
+        no_raise: bool = False,
+    ) -> ArrayLikeT | Number | tuple[ArrayLikeT | Number, OptimizeResult | None]:
         """
         Fit the model to the data and return the prediction results.
 
@@ -861,9 +944,9 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         Parameters
         ----------
         X : ArrayLikeT, 2-dimensional
-            The input data.
+            The input data (2D).
         y : ArrayLikeT, 1-dimensional
-            The target values.
+            The target values (1D).
         sample_weight : ArrayLikeT | None, default=None
             The weights for each sample in the fitting process. Should be 1-dimensional if provided.
         func_minimize : ScipyMinimizeFunction | None, default=None
@@ -872,23 +955,27 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             signature. This is implemented so that the `formulate_minimize` method does not need to
             be repeated run when fitting the multiple sets of data.
 
-            `scoring` will be ignored if `func_minimize` is provided.
-        scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
+            `minimize_scoring` will be ignored if `func_minimize` is provided.
+        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
             The scoring method to use for evaluating the fit. Can be a string or a custom Scorer
             object. If a string is provided, it should be one of the supported methods:
+
                 - "mae": Mean Absolute Error
                 - "mse": Mean Squared Error
                 - "rmse": Root Mean Squared Error
                 - "r2": R2 Score
+
             The scoring method will be modified so that the greater the better is enforced.
 
-            If `func_minimize` is provided, the `scoring` will be ignored.
+            If `func_minimize` is provided, the `minimize_scoring` will be ignored.
         minimize_options : ScipyMinimizeOptions | None, default=None
             Arguments to pass to the `scipy.optimize.minimize` function. Not all arguments are
             supported. Arguments such as `x0` and `bounds` are compiled automatically and cannot be
             passed here.
         random_state: RngGeneratorSeed, default=None (keyword-only)
             The random seed to use for the optimization process to perturb the initial guess.
+        return_result: bool, default=False
+            If True, return the optimization result along with the predictions.
         no_raise : bool, default=False
             If True, suppress exceptions and return `nan` instead.
 
@@ -914,13 +1001,31 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         fit : method for fitting the model to the data.
         predict : method for predicting target values with the fitted values.
         """
+        if return_result:
+            try:
+                _, result = self.fit(
+                    X=X,
+                    y=y,
+                    sample_weight=sample_weight,
+                    func_minimize=func_minimize,
+                    minimize_scoring=minimize_scoring,
+                    minimize_options=minimize_options,
+                    random_state=random_state,
+                    return_result=True,
+                )
+                return self.predict(X), result
+            except Exception as e:
+                if no_raise:
+                    return float("nan"), None
+                raise e
+
         try:
             self.fit(
                 X=X,
                 y=y,
                 sample_weight=sample_weight,
                 func_minimize=func_minimize,
-                scoring=scoring,
+                minimize_scoring=minimize_scoring,
                 minimize_options=minimize_options,
                 random_state=random_state,
                 return_result=False,
@@ -931,6 +1036,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                 return float("nan")
             raise e
 
+    @overload
     def batch_fit_predict(
         self,
         X: Sequence[ArrayLikeT],
@@ -938,26 +1044,58 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
-        scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
         random_state: RngGeneratorSeed = None,
+        return_result: Literal[True],
         n_jobs: int | None = None,
-    ) -> list[ArrayLikeT | Number]:
+    ) -> list[tuple[ArrayLikeT | Number, OptimizeResult | None]]: ...
+    @overload
+    def batch_fit_predict(
+        self,
+        X: Sequence[ArrayLikeT],
+        y: Sequence[ArrayLikeT],
+        *,
+        sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: Literal[False] = False,
+        n_jobs: int | None = None,
+    ) -> list[ArrayLikeT | Number]: ...
+
+    def batch_fit_predict(
+        self,
+        X: Sequence[ArrayLikeT],
+        y: Sequence[ArrayLikeT],
+        *,
+        sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: bool = False,
+        n_jobs: int | None = None,
+    ) -> (
+        list[ArrayLikeT | Number]
+        | list[tuple[ArrayLikeT | Number, OptimizeResult | None]]
+    ):
         """
-        Fits the :class:`Expression` model to a series of data (X-y pairs) and returns
-        the predictions.
+        Fits the :class:`Expression` model to a series of data (X-y pairs) and returns the
+        predictions.
 
         Parameters
         ----------
         X : Sequence[ArrayLikeT]
-            The input data.
+            The input data, a 3D array or a list of 2D arrays.
         y : Sequence[ArrayLikeT]
-            The target values.
+            The target values, a 2D array or a list of 1D arrays.
         sample_weight : ArrayLikeT | None, default=None
-            The sample weights.
+            The sample weights. Should match the shape of y; a 2D array or a list of 1D arrays/None.
         func_minimize : ScipyMinimizeFunction[ArrayLikeT] | None, default=None
             The function to minimize.
-        scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
+        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
             The scoring method to use.
         minimize_options : ScipyMinimizeOptions | None, default=None
             The options for the minimization process.
@@ -972,13 +1110,14 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         list[ArrayLikeT | Number]
             The predicted target values.
         """
-        if len(X) < 2:
-            raise ValueError("Must provide at least two batches of data.")
-        if len(X) != len(y):
+        n_batches = len(X)
+        if n_batches == 0:
+            raise ValueError("Must provide at least one batch of data.")
+        if len(y) != n_batches:
             raise ValueError("Inconsistent lengths between X and y.")
         if sample_weight is None:
-            sample_weight = [None] * len(X)
-        elif len(sample_weight) != len(X):
+            sample_weight = [None] * n_batches
+        elif len(sample_weight) != n_batches:
             raise ValueError("Inconsistent lengths between X and sample_weight.")
 
         for x_i, y_i, w_i in zip(X, y, sample_weight):
@@ -992,15 +1131,18 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                 )
 
         if func_minimize is None and not self.born_fitted:
-            func_minimize = self.formulate_minimize(scoring=scoring)
+            func_minimize = self.formulate_minimize(minimize_scoring=minimize_scoring)
 
         n_cpus = cpu_count()
         if n_jobs is None:
             n_jobs = 1
         elif n_jobs < 0:
             n_jobs += n_cpus + 1
-        n_jobs = np.clip(n_jobs, 1, n_cpus)
+        n_jobs = np.clip(n_jobs, 1, min(n_batches, n_cpus))
 
+        random_states = np.random.default_rng(random_state).choice(
+            np.iinfo(np.int32).max, size=n_batches, replace=False
+        )
         if n_jobs == 1:
             # Single-threaded execution
             results = [
@@ -1009,15 +1151,15 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                     y=y_i,
                     sample_weight=w_i,
                     func_minimize=func_minimize,
-                    scoring=scoring,
+                    minimize_scoring=minimize_scoring,
                     minimize_options=minimize_options,
-                    random_state=random_state,
+                    random_state=r_i,
+                    return_result=return_result,
                     no_raise=True,
                 )
-                for x_i, y_i, w_i in zip(X, y, sample_weight)
+                for x_i, y_i, w_i, r_i in zip(X, y, sample_weight, random_states)
             ]
-            self.unfit()
-            return results
+            return results  # type: ignore
 
         # Multi-processing execution
         with config.multiprocessing(), Pool(n_jobs) as p:
@@ -1029,15 +1171,328 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                         y_i,
                         w_i,
                         func_minimize,
-                        scoring,
+                        minimize_scoring,
                         minimize_options,
+                        r_i,
+                        return_result,
                         True,
                     )
-                    for x_i, y_i, w_i in zip(X, y, sample_weight)
+                    for x_i, y_i, w_i, r_i in zip(X, y, sample_weight, random_states)
                 ],
             )
-            self.unfit()
-            return results
+            return results  # type: ignore
+
+    def fit_score(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        sample_weight: ArrayLikeT | None = None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        scoring: ScoringOptions | str | Scorer = "rmse",
+        random_state: RngGeneratorSeed = None,
+        no_raise: bool = False,
+    ) -> float:
+        """
+        Fit the model to the data, get the prediction values, and calculate the score between the
+        predicted and true values.
+
+        See :func:`fit` for more details on the fitting process and the input parameters.
+
+        Parameters
+        ----------
+        X : ArrayLikeT, 2-dimensional
+            The input data (2D).
+        y : ArrayLikeT, 1-dimensional
+            The target values (1D)
+        sample_weight : ArrayLikeT | None, default=None
+            The weights for each sample in the fitting process. Should be 1-dimensional if provided.
+        func_minimize : ScipyMinimizeFunction | None, default=None
+            The function to use for minimization. If None, the output from the `formulate_minimize`
+            method will be used; if provided, the function should follow the method's output
+            signature. This is implemented so that the `formulate_minimize` method does not need to
+            be repeated run when fitting the multiple sets of data.
+
+            `minimize_scoring` will be ignored if `func_minimize` is provided.
+        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
+            The scoring method to use for evaluating the fit. Can be a string or a custom Scorer
+            object. If a string is provided, it should be one of the supported methods:
+
+                - "mae": Mean Absolute Error
+                - "mse": Mean Squared Error
+                - "rmse": Root Mean Squared Error
+                - "r2": R2 Score
+
+            The scoring method will be modified so that the greater the better is enforced.
+
+            If `func_minimize` is provided, the `minimize_scoring` will be ignored.
+        minimize_options : ScipyMinimizeOptions | None, default=None
+            Arguments to pass to the `scipy.optimize.minimize` function. Not all arguments are
+            supported. Arguments such as `x0` and `bounds` are compiled automatically and cannot be
+            passed here.
+        scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
+            The scoring method to use between the predicted values (after fitting) and the true
+            values. A score is returned as a single float value, with higher values indicating a
+            better fit. For a loss-based metric, its negative will be returned as the score.
+
+            **Difference between `minimize_scoring` and `scoring`**
+
+            - `minimize_scoring` is used during the optimization process to find the optimal values
+              for the delayed constants that would give the best fit.
+            - `scoring` is used after the model has been fitted to evaluate its performance on the
+              training data. It can be the same as `minimize_scoring` or different. The final
+              reported score between the predicted values (after fitting) and the true values will
+              be computed using the specified `scoring` method.
+
+        random_state: RngGeneratorSeed, default=None (keyword-only)
+            The random seed to use for the optimization process to perturb the initial guess.
+        no_raise : bool, default=False
+            If True, suppress exceptions when fitting failed and use `nan` as the predicted value.
+
+        Returns
+        -------
+        float
+            The final score between the predicted values (after fitting) and the true values.
+
+        Raises
+        ------
+        ValueError
+            If the input data is not valid.
+        RuntimeError
+            If the optimization process fails.
+
+        See Also
+        --------
+        formulate :  methods to formulate the expression as callable functions for optimization with
+            `scipy.optimize.curve_fit`.
+        formulate_minimize : methods to formulate the expression as callable functions for
+            optimization with `scipy.optimize.minimize`.
+        fit : method for fitting the model to the data.
+        predict : method for predicting target values with the fitted values.
+        fit_predict : method for fitting the model to the data and predicting target values.
+        """
+        scorer = get_scorer(scoring)
+        if not isinstance(scorer, Scorer):
+            raise ValueError(f"Unknown scoring method: {scoring}")
+
+        try:
+            self.fit(
+                X=X,
+                y=y,
+                sample_weight=sample_weight,
+                func_minimize=func_minimize,
+                minimize_scoring=minimize_scoring,
+                minimize_options=minimize_options,
+                random_state=random_state,
+                return_result=False,
+            )
+            y_pred = self.predict(X)
+        except Exception as e:
+            if not no_raise:
+                raise e
+            y_pred = float("nan")
+
+        return scorer(y, y_pred, sample_weight=sample_weight)
+
+    @overload
+    def batch_fit_score(
+        self,
+        X: Sequence[ArrayLikeT],
+        y: Sequence[ArrayLikeT],
+        *,
+        sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        scoring: ScoringOptions | str | Scorer = "rmse",
+        batch_scoring: None,
+        batch_weight: ArrayLikeT | None = None,
+        random_state: RngGeneratorSeed = None,
+        n_jobs: int | None = None,
+    ) -> NDArray[np.float64]: ...
+    @overload
+    def batch_fit_score(
+        self,
+        X: Sequence[ArrayLikeT],
+        y: Sequence[ArrayLikeT],
+        *,
+        sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        scoring: ScoringOptions | str | Scorer = "rmse",
+        batch_scoring: BatchScoringOptions | str = "median",
+        batch_weight: ArrayLikeT | None = None,
+        random_state: RngGeneratorSeed = None,
+        n_jobs: int | None = None,
+    ) -> float: ...
+    @overload
+    def batch_fit_score(
+        self,
+        X: Sequence[ArrayLikeT],
+        y: Sequence[ArrayLikeT],
+        *,
+        sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        scoring: ScoringOptions | str | Scorer = "rmse",
+        batch_scoring: BatchScoringOptions | str | None = "median",
+        batch_weight: ArrayLikeT | None = None,
+        random_state: RngGeneratorSeed = None,
+        n_jobs: int | None = None,
+    ) -> float | NDArray[np.float64]: ...
+
+    def batch_fit_score(
+        self,
+        X: Sequence[ArrayLikeT],
+        y: Sequence[ArrayLikeT],
+        *,
+        sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: ScipyMinimizeOptions | None = None,
+        scoring: ScoringOptions | str | Scorer = "rmse",
+        batch_scoring: BatchScoringOptions | str | None = "median",
+        batch_weight: ArrayLikeT | None = None,
+        random_state: RngGeneratorSeed = None,
+        n_jobs: int | None = None,
+    ) -> float | NDArray[np.float64]:
+        """
+        Fits the :class:`Expression` model to a series of data (X-y pairs), and for each batch,
+        compute the score between the predicted values and the true values.
+
+        Parameters
+        ----------
+        X : Sequence[ArrayLikeT]
+            The input data, a 3D array or a list of 2D arrays.
+        y : Sequence[ArrayLikeT]
+            The target values, a 2D array or a list of 1D arrays.
+        sample_weight : ArrayLikeT | None, default=None
+            The sample weights. Should match the shape of y; a 2D array or a list of 1D arrays/None.
+        func_minimize : ScipyMinimizeFunction[ArrayLikeT] | None, default=None
+            The function to minimize.
+        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
+            The scoring method to use.
+        minimize_options : ScipyMinimizeOptions | None, default=None
+            The options for the minimization process.
+        scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
+            The scoring method to use between the predicted values (after fitting) and the true
+            values. A score is returned as a single float value, with higher values indicating a
+            better fit. For a loss-based metric, its negative will be returned as the score.
+
+            **Difference between `minimize_scoring` and `scoring`**
+
+            - `minimize_scoring` is used during the optimization process to find the optimal values
+              for the delayed constants that would give the best fit.
+            - `scoring` is used after the model has been fitted to evaluate its performance on the
+              training data. It can be the same as `minimize_scoring` or different. The final
+              reported score between the predicted values (after fitting) and the true values will
+              be computed using the specified `scoring` method.
+
+        batch_scoring : BatchScoringOptions | None, default="median"
+            The batch scoring method to use.
+
+            - `None`: the returned value will be an array of scores, each score for each batch data.
+            - `mean`: the returned value will be the mean score across all batches.
+            - `median`: the returned value will be the median score across all batches.
+            - `max`: the returned value will be the maximum score across all batches.
+            - `min`: the returned value will be the minimum score across all batches.
+            - *float*: a quantile value between 0 and 1 (inclusive). The returned value will be the
+              score at the specified quantile across all batches.
+
+        batch_weight : ArrayLikeT | None = None
+            The weight to apply to each batch for a digested score of all batches with
+            `batch_scoring`. If `None`, all batches are equally weighted.
+        random_state : RngGeneratorSeed, default=None
+            The random seed to use for the optimization process to perturb the initial guess.
+        n_jobs : int | None, default=None
+            The number of jobs to run in parallel. `None`, `0`, or `1` will use the parent process
+            and **NOT** use multiple processes. `-1` will use all available cores.
+
+        Returns
+        -------
+        float | NDArray[np.float64]
+            The scores for each batch, or a digested score of all batches.
+        """
+        n_batches = len(X)
+        if n_batches == 0:
+            raise ValueError("Must provide at least one batch of data.")
+        if len(y) != n_batches:
+            raise ValueError("Inconsistent lengths between X and y.")
+        if sample_weight is None:
+            sample_weight = [None] * n_batches
+        elif len(sample_weight) != n_batches:
+            raise ValueError("Inconsistent lengths between X and sample_weight.")
+
+        for x_i, y_i, w_i in zip(X, y, sample_weight):
+            if len(x_i) != len(y_i):
+                raise ValueError(
+                    "Inconsistent lengths between X and y in the batch data."
+                )
+            if w_i is not None and len(x_i) != len(w_i):
+                raise ValueError(
+                    "Inconsistent lengths between X and sample_weight in the batch data."
+                )
+
+        if func_minimize is None and not self.born_fitted:
+            func_minimize = self.formulate_minimize(minimize_scoring=minimize_scoring)
+
+        n_cpus = cpu_count()
+        if n_jobs is None:
+            n_jobs = 1
+        elif n_jobs < 0:
+            n_jobs += n_cpus + 1
+        n_jobs = np.clip(n_jobs, 1, min(n_batches, n_cpus))
+
+        random_states = np.random.default_rng(random_state).choice(
+            np.iinfo(np.int32).max, size=n_batches, replace=False
+        )
+        if n_jobs == 1:
+            # Single-threaded execution
+            results = [
+                self.fit_score(
+                    X=x_i,
+                    y=y_i,
+                    sample_weight=w_i,
+                    func_minimize=func_minimize,
+                    minimize_scoring=minimize_scoring,
+                    minimize_options=minimize_options,
+                    scoring=scoring,
+                    random_state=r_i,
+                    no_raise=True,
+                )
+                for x_i, y_i, w_i, r_i in zip(X, y, sample_weight, random_states)
+            ]
+        else:
+            # Multi-processing execution
+            with config.multiprocessing(), Pool(n_jobs) as p:
+                results = p.starmap(
+                    self.fit_score,
+                    [
+                        (
+                            x_i,
+                            y_i,
+                            w_i,
+                            func_minimize,
+                            minimize_scoring,
+                            minimize_options,
+                            scoring,
+                            r_i,
+                            True,
+                        )
+                        for x_i, y_i, w_i, r_i in zip(
+                            X, y, sample_weight, random_states
+                        )
+                    ],
+                )
+
+        if batch_scoring is None:
+            return np.array(results, dtype=np.float64)
+        return digest_batch_scores(
+            results, batch_scoring=batch_scoring, batch_weight=batch_weight
+        )
 
     def unfit(self) -> None:
         """
@@ -1280,7 +1735,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The matplotlib Axes with the drawn graph.
         """
         if reindex:
-            self.refresh(from_root=reindex == "root")
+            self.refresh(from_root=(reindex == "root"))
 
         ax = super().visualize(
             reindex=False,
@@ -1397,7 +1852,7 @@ class ExpressionTracker(
         ways that require:
 
         1. no parent: custom `seed` from user (:class:`~psr.psr.ParametricSR`); *init* method
-        from :class:`ExpressionBuilder`.
+          from :class:`ExpressionBuilder`.
         2. one parent: mutation methods from :class:`ExpressionBuilder`.
         3. two parents: crossover methods from :class:`ExpressionBuilder`.
         4. two parents+: crossover first and then mutation.
@@ -2035,7 +2490,7 @@ class ExpressionTrackerBuilder:
         - `tracker_props`: Additional properties to customize the :class:`ExpressionTracker`
           (optional).
         - `how`: The method used to create the expression (optional). This will supersede the init
-        value from the decorator and the name of the decorated function, if provided.
+          value from the decorator and the name of the decorated function, if provided.
         - `**kwargs`: Any additional keyword arguments.
 
         The decorated function should only return an :class:`Expression` instance.
@@ -2078,9 +2533,23 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         children, the expression can have a maximum number of nodes of :math:`2^{5+1} - 1 = 63`.
     enforce_height: bool, default=True
         Whether to enforce the height constraints during expression construction.
-    init_methods
+    init_methods : tuple[ExpressionInitOptions, ...], default=('random', 'balanced', 'full')
+        The initialization methods to use for constructing expressions.
     init_probs: tuple[float, float, float] | None, default=None
         The probabilities associated with each initialization method (`random`, `balanced`, `full`).
+    evol_methods: tuple[ExpressionEvolOptions, ...], default=('crossover', 'mutation', 'reproduction')
+        The evolutionary methods to use for constructing expressions.
+    evol_probs: tuple[float, ...] | None, default=(0.85, 0.14, 0.01)
+        The probabilities associated with each evolutionary method.
+    muta_methods: tuple[ExpressionMutaOptions, ...], default=('subtree', 'hoist', 'point')
+        The mutation methods to use for constructing expressions.
+    muta_probs: tuple[float, ...] | None, default=(0.5, 0.25, 0.25)
+        The probabilities associated with each mutation method.
+    cross_muta_prob: float, default=0.2
+        The probability of triggering an extra mutation after crossover.
+    max_height_allowed: int, default=10
+        The maximum height allowed for expression trees. This is mostly used to restrict users from
+        using a `max_height` that is too large.
 
     See Also
     --------
@@ -2189,6 +2658,59 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         """
         return self._cache["muta_probs"]
 
+    @property
+    def operations(self) -> OperationCollection[ArrayLikeT]:
+        """
+        The collection of operations available for building expressions.
+
+        See Also
+        --------
+        psr.collection.PSRCollection.operations : The collection of operations available for
+            building expressions.
+        psr.collection.OperationCollection : The class implementing the collection of operations.
+        """
+        return self.psr_collection.operations
+
+    @property
+    def variables(self) -> VariableCollection[ArrayLikeT]:
+        """
+        The collection of variables available for building expressions.
+
+        See Also
+        --------
+        psr.collection.PSRCollection.variables : The collection of variables available for
+            building expressions.
+        psr.collection.VariableCollection : The class implementing the collection of variables.
+        """
+        return self.psr_collection.variables
+
+    @property
+    def constants(self) -> ConstantCollection[ArrayLikeT]:
+        """
+        The collection of constants available for building expressions.
+
+        See Also
+        --------
+        psr.collection.PSRCollection.constants : The collection of constants available for
+            building expressions.
+        psr.collection.ConstantCollection : The class implementing the collection of constants.
+        """
+        return self.psr_collection.constants
+
+    @property
+    def delayed_constants(self) -> DelayedConstantCollection[ArrayLikeT]:
+        """
+        The collection of delayed constants available for building expressions.
+
+        See Also
+        --------
+        psr.collection.PSRCollection.delayed_constants : The collection of delayed constants
+            available for building expressions.
+        psr.collection.DelayedConstantCollection : The class implementing the collection of delayed
+            constants.
+        """
+        return self.psr_collection.delayed_constants
+
     def build_once(
         self,
         src: (
@@ -2212,7 +2734,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         ----------
         src: Sequence[Expression[ArrayLikeT] | ExpressionTracker[ArrayLikeT]] | None
             The source expressions to build from. When no `src` is provides, the build task will be
-            "init": randomly initialize an expression. Otherwise, there should be at least two
+            "init": randomly initialize an expression. Otherwise, there should be at least one
             source expressions, and the build task will be one of "crossover", "mutation",
             or "reproduction", including "crossover_mutation" and sub-mutation methods.
         min_height: int | None
@@ -2238,7 +2760,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
         """
         tracker_props = tracker_props or {}
 
-        if src is None:
+        if src is None or len(src) == 0:
             tracker = self.init(
                 min_height=min_height,
                 max_height=max_height,
@@ -2250,16 +2772,13 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
             tracker.update_gen_idx(gen, idx)
             return tracker
 
-        n = len(src)
-        if n < 2:
-            raise ValueError("Need at least two expressions to build a new one.")
-
         # pick between crossover, mutation, and reproduction
         rng = np.random.default_rng(random_state)
         evo_method = rng.choice(self.evol_methods, p=self.evol_weights)
 
         parent1: Expression[ArrayLikeT] | ExpressionTracker[ArrayLikeT]
         parent2: Expression[ArrayLikeT] | ExpressionTracker[ArrayLikeT] | None
+        n = len(src)
         match evo_method:
             case "crossover":
                 n1, n2 = rng.choice(n, size=2, replace=True)
@@ -2596,9 +3115,9 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
 
             1. `random`: randomly grow the expression between the min and max heights.
             2. `balanced`: grow the expression in a balanced manner. The expression tree should grow
-            to the maximum height but not required to grow fully.
+              to the maximum height but not required to grow fully.
             3. `full`: fully grow the expression to the maximum height. All leaf nodes must be
-            at the maximum height.
+              at the maximum height.
             4. *None*: randomly select an initialization method from the above options.
 
         min_height : int | None, default=None
@@ -2863,7 +3382,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
             raise ValueError("Invalid height range.")
 
         _ = expression_2.height  # cache height in all nodes
-        heights = np.array([node._height for node in expression_2])
+        heights = np.array([node._height for node in expression_2], dtype=int)
         idxs = np.where(np.bitwise_and(heights >= min_h, heights <= max_h))[0]
         if len(idxs) == 0:
             raise ValueError("Incompatible parents - height cannot be enforced.")
@@ -3202,7 +3721,7 @@ class ExpressionBuilder(Generic[ArrayLikeT]):
 
             - If None, the default behavior defined during initialization will be used.
             - If True, the final expression will be generated with the specified height constraints,
-            unless `parent_1` violate these constraints themselves.
+              unless `parent_1` violate these constraints themselves.
 
         random_state : RngGeneratorSeed | None, default=None
             The random state to use. *Only integers will be recorded in the returned tracker.
