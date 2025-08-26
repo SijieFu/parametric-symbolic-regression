@@ -873,6 +873,9 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             unique_trackers.append(tracker)
             _set.add(tuple_repr)
 
+        if len(unique_trackers) == 0:
+            warnings.warn(f"Evolution for generation {cgen} resulted in 0 individuals.")
+
         self._trackers[cgen] = unique_trackers
         self._current_gen = cgen
 
