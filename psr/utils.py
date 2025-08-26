@@ -24,6 +24,22 @@ class noquote_str(str):
         return self.__str__()
 
 
+def inplace_cls_update(existing_cls: type[T], new_cls: type[T]) -> None:
+    """
+    Update the attributes of an existing class in place with those from a new class.
+
+    Parameters
+    ----------
+    existing_cls : type
+        The existing class to update.
+    new_cls : type
+        The new class to copy attributes from.
+    """
+    for key, value in new_cls.__dict__.items():
+        if key not in ("__dict__", "__weakref__"):
+            setattr(existing_cls, key, value)
+
+
 @overload
 def validate_expression_how(how: ExpressionHow, /) -> Literal[True]: ...
 @overload

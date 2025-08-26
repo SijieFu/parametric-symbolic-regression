@@ -346,10 +346,21 @@ def digest_batch_scores(
 
     if batch_weight is None:
         weights = None
+        quantile_method = "linear"
     else:
         weights = np.asarray(batch_weight, dtype=np.float64).flatten()
         if len(weights) != len(all_scores):
             raise ValueError("Batch weight must be the same length as scores.")
+        if np.any(weights < 0) and np.isclose(np.sum(weights), 0):
+            raise ValueError(
+                "Batch weights must be non-negative and have at least one positive weight."
+            )
+        if np.all(np.isclose(weights[1:], weights[0])):
+            weights = None
+            quantile_method = "linear"
+        else:
+            weights = weights / np.sum(weights)
+            quantile_method = "inverted_cdf"
 
     # for non-finite numbers, use a small value
     finite_mask = np.isfinite(all_scores)
@@ -368,7 +379,11 @@ def digest_batch_scores(
                 case "mean":
                     val = float(np.average(all_scores, weights=weights))
                 case "median":
-                    val = float(np.quantile(all_scores, 0.5, weights=weights))
+                    val = float(
+                        np.quantile(
+                            all_scores, 0.5, method=quantile_method, weights=weights
+                        )
+                    )
                 case "max":
                     val = float(np.max(all_scores))
                 case "min":
@@ -379,7 +394,11 @@ def digest_batch_scores(
         elif isinstance(batch_scoring, (int, float)):
             if not (0 <= batch_scoring <= 1):
                 raise ValueError("Quantile must be between 0 and 1.")
-            val = float(np.quantile(all_scores, batch_scoring, weights=weights))
+            val = float(
+                np.quantile(
+                    all_scores, batch_scoring, method=quantile_method, weights=weights
+                )
+            )
 
         else:
             raise ValueError(f"Invalid batch scoring method: {batch_scoring!r}")

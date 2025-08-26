@@ -17,7 +17,6 @@ from typing import (
     overload,
 )
 import textwrap
-import weakref
 
 from matplotlib import pyplot as plt
 from matplotlib.axes import Axes

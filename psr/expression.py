@@ -1425,6 +1425,8 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             sample_weight = [None] * n_batches
         elif len(sample_weight) != n_batches:
             raise ValueError("Inconsistent lengths between X and sample_weight.")
+        if batch_weight is not None and len(batch_weight) != n_batches:
+            raise ValueError("Inconsistent lengths between X and batch_weight.")
 
         for x_i, y_i, w_i in zip(X, y, sample_weight):
             if len(x_i) != len(y_i):

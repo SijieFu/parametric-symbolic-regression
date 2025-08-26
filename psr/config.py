@@ -4,7 +4,7 @@ configuration for the parametric symbolic regression (PSR) package.
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Generator, Literal, Optional, TypeAlias
+from typing import ClassVar, Generator, Literal, Optional, TypeAlias
 
 NumpyErrKeys: TypeAlias = Literal["all", "divide", "over", "under", "invalid"]
 NumpyErrVals: TypeAlias = Optional[
@@ -155,3 +155,6 @@ class Config:
 
 
 config = Config()
+"""
+The global configuration instance for the `psr` module.
+"""
