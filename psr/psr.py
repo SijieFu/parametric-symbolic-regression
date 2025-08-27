@@ -1105,6 +1105,15 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         Self
             The fitted model.
         """
+        if self.verbose:
+            logger.info("========== Parametric Symbolic Regression ==========")
+            try:
+                params = self.get_params(deep=False)
+            except:
+                params = {}
+            for key, value in params.items():
+                logger.info(f"{str(key):>20s}: {value!r}")
+
         if not self.warm_start:
             self.reset()
         else:
