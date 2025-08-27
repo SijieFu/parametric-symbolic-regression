@@ -423,7 +423,9 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
     random_state: RngGeneratorSeed | None, default=None
         The random seed to use for reproducibility.
     verbose: int, default=0
-        The verbosity level of the output.
+        The verbosity level of the output. This controls the number of individual performances
+        logged during the fitting process. The top `n` performances will be logged per generation,
+        where `n` is determined by the `verbose` parameter (must be an integer).
 
     Attributes
     ----------
@@ -658,7 +660,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 from .collection import PSRCollection
 
                 _builder: ExpressionBuilder[ArrayLikeT] = ExpressionBuilder(
-                    PSRCollection()
+                    psr_collection=PSRCollection()
                 )
             else:
                 raise TypeError("Expected ExpressionBuilder instance or None.")
@@ -1002,6 +1004,14 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         fitness_scores = np.nan_to_num(fitness_scores, nan=-np.inf)
 
         if gen == 0:
+            if (sort_with or self.sort_with) == "raw":
+                indices = np.argsort(raw_scores)[::-1]
+            else:
+                indices = np.argsort(fitness_scores)[::-1]
+            trackers = [trackers[i] for i in indices]
+            raw_scores = raw_scores[indices]
+            fitness_scores = fitness_scores[indices]
+            self._trackers[0] = trackers
             self._raw_scores[0] = raw_scores
             self._fitness_scores[0] = fitness_scores
             return
@@ -1105,7 +1115,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         Self
             The fitted model.
         """
-        if self.verbose:
+        if self.verbose > 0:
             logger.info("========== Parametric Symbolic Regression ==========")
             try:
                 params = self.get_params(deep=False)
@@ -1138,7 +1148,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                     "Warm starting but the previous generations have exceeded budget. "
                     "Consider increasing `n_gen`."
                 )
-            if self.verbose:
+            if self.verbose > 0:
                 logger.info(f">>> Warm starting from generation {cgen}")
 
         cgen = self._current_gen
@@ -1162,11 +1172,11 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         self._evaluate(
             X=X_data, y=y_data, sample_weight=w_data, batch_weight=b_data, gen=0
         )
-        if self.verbose:
+        if self.verbose > 0:
             self._verbose_summary(0)
 
         for cgen in range(cgen, self.n_gen):
-            if self.verbose:
+            if self.verbose > 0:
                 logger.info(f"... working on gen {cgen + 1} ...")
             self._evolve()
             self._evaluate(
@@ -1176,7 +1186,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 batch_weight=b_data,
                 no_random_selection=(cgen == self.n_gen - 1),
             )
-            if self.verbose:
+            if self.verbose > 0:
                 self._verbose_summary()
 
             # check if early stopping
@@ -1208,7 +1218,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 continue
 
             # early stopping
-            if self.verbose:
+            if self.verbose > 0:
                 logger.info(
                     "********* Early Stopping Triggered "
                     f"(n_gen_no_change: {n_gen_no_change}) *********"
@@ -1458,7 +1468,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         """
         Verbose summary of the current generation.
         """
-        if not self.verbose:
+        if self.verbose <= 0:
             return
 
         if gen is None:
@@ -1474,10 +1484,20 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         fitness_scores: NDArray[np.float64] = self._fitness_scores.get(
             gen, np.array([])
         )
+
+        logger.info((f"{'Raw score':^12s} | {'Fitness score':^15s} | {'Estimator'}"))
+        for rscore, fscore, tracker in zip(
+            raw_scores[: self.verbose], fitness_scores, trackers
+        ):
+            logger.info(
+                f"{rscore:^12.5g} | {fscore:^15.5g} | {tracker.to_expression().format()}"
+            )
+
+        logger.info("----------------------------------------")
         logger.info(f"Best estimator: {trackers[0].to_expression().format()}")
         logger.info(f"     Raw score: {raw_scores[0]:.5g}")
         logger.info(f" Fitness score: {fitness_scores[0]:.5g}")
-        logger.info("----------")
+        logger.info("----------------------------------------")
         logger.info(f"    Population: {len(trackers)}")
         logger.info(
             f"   Pop. scores: {np.mean(raw_scores):.5g} ± {np.std(raw_scores):.5g}"
