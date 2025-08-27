@@ -339,10 +339,21 @@ class Scorer(Generic[ArrayLikeT]):
         """
         Return a string representation of the scorer.
         """
+        if not self.greater_is_better:
+            greater_better = f"greater_is_better={self.greater_is_better}, "
+        else:
+            greater_better = ""
+        if isinstance(self.pre_scaling, str):
+            pre_scaling = f"pre_scaling={self.pre_scaling!r}"
+        elif callable(self.pre_scaling):
+            pre_scaling = f"pre_scaling={self.pre_scaling.__qualname__}"
+        else:
+            pre_scaling = ""
+
         return (
             f"{self.__class__.__name__}(<{self.score_func.__qualname__}>, "
             f"low={self.low}, high={self.high}, worst={self.worst}, ..., "
-            f"greater_is_better={self.greater_is_better}, pre_scaling={self.pre_scaling})"
+            f"{greater_better}{pre_scaling})"
         )
 
     def __str__(self) -> str:
