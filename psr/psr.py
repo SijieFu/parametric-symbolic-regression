@@ -31,7 +31,7 @@ from .base.func_unit import Constant, DelayedConstant, FuncUnit, Operation, Vari
 from .config import config
 from .expression import Expression, ExpressionBuilder, ExpressionTracker
 from .logging import logger
-from .metrics import Scorer, is_batch_scorer, is_scorer
+from .metrics import Scorer, get_scorer, is_batch_scorer, is_scorer
 from .typing import (
     ArrayLike,
     BatchScoringOptions,
@@ -1497,6 +1497,16 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 f"{fscore:^13.5g} | {tracker.to_expression().format()}"
             )
 
+        logger.info("----------------------------------------")
+        scoring = self.scoring
+        scorer = get_scorer(scoring)
+        logger.info(
+            f"Score ({scoring if isinstance(scoring, str) else 'custom'}): {scorer!r}"
+        )
+        if isinstance(scorer, Scorer) and not scorer.greater_is_better:
+            logger.info(
+                f"The reported score is a negated loss to ensure greater is better."
+            )
         logger.info("----------------------------------------")
         logger.info(f"Best estimator: {trackers[0].to_expression().format()}")
         logger.info(f"     Raw score: {raw_scores[0]:.5g}")

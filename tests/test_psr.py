@@ -8,12 +8,13 @@ from psr import ParametricSR, config
 def test_psr():
 
     n_feat = 5
-    X = np.random.random((100, n_feat))
+    X = np.abs(np.random.random((100, n_feat)))
     y = (
         3 * X[:, 0]
         + 0.5 * X[:, 1] ** 2
-        - 2 * X[:, 2]
-        + np.random.normal(0, 0.1, size=100)
+        + 2 * X[:, 2]
+        + np.abs(np.random.normal(0, 0.1, size=100))
+        + 1e-5
     )
 
     psr_model = ParametricSR(
@@ -23,6 +24,7 @@ def test_psr():
         n_elite=3,
         n_survivor=3,
         n_jobs=2,
+        scoring="log_rmse",
         filter_func=4,
         penalty_func=0.003,
         n_gen_no_change=2,
