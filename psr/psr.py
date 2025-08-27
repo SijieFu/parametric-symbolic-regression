@@ -759,6 +759,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         ),
         custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
         init: bool = True,
+        enforce_height: bool | None = None,
         apply_filter: bool = True,
     ) -> None:
         """
@@ -778,6 +779,12 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             A custom registry of function units to use during expression construction.
         init : bool, default=True
             Whether to initialize an unknown function unit.
+        enforce_height : bool | None, default=None
+            Whether to enforce the height of the expression tree.
+
+            The height constraints are defined in the `expression_builder` property at
+            initialization. See :class:`~psr.expression.ExpressionBuilder` for more details. If
+            `None`, the default definition of `enforce_height` in `expression_builder` is used.
         apply_filter : bool, default=True
             Whether to apply the filter function to the seed expressions.
         """
@@ -790,6 +797,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 types=types,
                 custom_registry=custom_registry,
                 init=init,
+                enforce_height=enforce_height,
                 return_tracker=True,
                 tracker_props=dict(gen=0, idx=i),
             )
