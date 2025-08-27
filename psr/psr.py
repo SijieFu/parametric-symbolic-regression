@@ -1485,12 +1485,16 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             gen, np.array([])
         )
 
-        logger.info((f"{'Raw score':^12s} | {'Fitness score':^15s} | {'Estimator'}"))
+        logger.info(
+            f"{'gen':^3s} | {'idx':^5s} | {'Raw score':^13s} | "
+            f"{'Fitness score':^13s} | {'Estimator'}"
+        )
         for rscore, fscore, tracker in zip(
             raw_scores[: self.verbose], fitness_scores, trackers
         ):
             logger.info(
-                f"{rscore:^12.5g} | {fscore:^15.5g} | {tracker.to_expression().format()}"
+                f"{tracker.gen:^3d} | {tracker.idx:^5d} | {rscore:^13.5g} | "
+                f"{fscore:^13.5g} | {tracker.to_expression().format()}"
             )
 
         logger.info("----------------------------------------")
