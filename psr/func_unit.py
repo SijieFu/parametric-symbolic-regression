@@ -1,15 +1,19 @@
 """ """
 
 from itertools import zip_longest
-from typing import Any, Literal, Sequence, TypeAlias, overload
+from typing import Any, Literal, Sequence, overload
 
 import numpy as np
 from numpy.typing import NDArray
 
 from .base import Operation, Variable, Constant, DelayedConstant
-from .typing import Number, OperationOptions
+from .typing import (
+    DelayedConstantOptions,
+    Number,
+    OperationOptions,
+    SequenceOfDelayedConstantOptions,
+)
 
-NDArrayOrNumber: TypeAlias = NDArray[Any] | float
 dummy_func_unit: Constant = Constant(0, name="DUMMY", singleton=False)
 
 
@@ -720,14 +724,6 @@ DelayedConstantReal = DelayedConstant[NDArray[Any]]  # alias for real-valued con
 """
 alias for :class:`psr.base.func_unit.DelayedConstant` (initial_guess=0., bounds=(None, None))
 """
-
-DelayedConstantOptions: TypeAlias = Literal["C", "C_p", "C_n"] | str
-SequenceOfDelayedConstantOptions: TypeAlias = (
-    list[DelayedConstantOptions]
-    | tuple[DelayedConstantOptions, ...]
-    | set[DelayedConstantOptions]
-    | frozenset[DelayedConstantOptions]
-)
 
 
 @overload

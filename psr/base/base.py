@@ -3,16 +3,16 @@ from typing import (
     Any,
     Final,
     Generic,
-    Hashable,
     Literal,
     MutableMapping,
     Optional,
     Self,
-    TypeVar,
     final,
     overload,
 )
 from weakref import WeakValueDictionary
+
+from ..typing import HashableT, T
 
 
 class _Missing:
@@ -26,8 +26,6 @@ class _Missing:
 
 
 _missing: Final[_Missing] = _Missing()
-HashableT = TypeVar("HashableT", bound=Hashable)
-T = TypeVar("T")
 
 
 class InstanceRegistry(Generic[HashableT], ABC):

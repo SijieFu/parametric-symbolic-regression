@@ -17,7 +17,6 @@ from typing import (
     Self,
     Sequence,
     TypeAlias,
-    TypeVar,
     TypedDict,
     cast,
     final,
@@ -45,7 +44,7 @@ from .config import config
 from .func_unit import dummy_func_unit
 from .metrics import Scorer, digest_batch_scores, get_scorer
 from .typing import (
-    ArrayLike,
+    ArrayLikeT,
     BatchScoringOptions,
     ExpressionHow,
     ExpressionEvolOptions,
@@ -53,6 +52,7 @@ from .typing import (
     ExpressionMutaOptions,
     Number,
     RngGeneratorSeed,
+    ScipyMinimizeFunction,
     ScipyMinimizeOptions,
     ScoringOptions,
 )
@@ -70,10 +70,6 @@ class _Missing:
 
 
 _missing: Final[_Missing] = _Missing()
-ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
-ScipyMinimizeFunction: TypeAlias = Callable[
-    [*tuple[Number, ...], ArrayLikeT, ArrayLikeT, ArrayLikeT | None], float
-]
 
 
 class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
@@ -607,7 +603,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             str, Callable[[ArrayLikeT, *tuple[Number, ...]], ArrayLikeT | Number]
         ] = {}
         exec(
-            f"def evaluate(X : ArrayLikeT, {args_dc_type}):\n"
+            f"def evaluate(X: ArrayLikeT, {args_dc_type}):\n"
             f"    return self.forward(X=X, C=({args_dc},))",
             {"ArrayLikeT": ArrayLikeT, "Number": Number, "self": self},
             local_scope,
@@ -654,7 +650,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         # tricking type hint
         local_scope: dict[str, ScipyMinimizeFunction[ArrayLikeT]] = {}
         exec(
-            f"def evaluate_loss(\n"
+            f"def evaluate_minimize(\n"
             f"    guess: ArrayLikeT | Sequence[Number],\n"
             f"    X: ArrayLikeT | None = None,\n"
             f"    y: ArrayLikeT | None = None,\n"
@@ -677,10 +673,13 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             local_scope,
         )
 
-        evaluate_loss = local_scope["evaluate_loss"]
-        evaluate_loss.__module__ = __name__
-        setattr(sys.modules[__name__], "evaluate_loss", evaluate_loss)
-        return evaluate_loss
+        evaluate_minimize = local_scope["evaluate_minimize"]
+        evaluate_minimize.__module__ = __name__
+        setattr(sys.modules[__name__], "evaluate_minimize", evaluate_minimize)
+        return evaluate_minimize
+
+    def formulate_curve_fit(self):
+        raise NotImplementedError
 
     @overload
     def fit(

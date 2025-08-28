@@ -26,31 +26,23 @@ from typing import (
     ClassVar,
     Generator,
     Generic,
-    Hashable,
     Iterable,
     Literal,
     NoReturn,
     Self,
     Sequence,
     Type,
-    TypeVar,
     final,
     overload,
 )
 import warnings
 
 import numpy as np
-from numpy.typing import NDArray
 
 from ..config import config
-from ..typing import ArrayLike, Number
-from ..utils import inplace_cls_update
+from ..typing import ArrayLikeT, HashableT, Number, T
 from .base import InstanceRegistry
 from .formatter import Formatter
-
-ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
-HashableT = TypeVar("HashableT", bound=Hashable)
-T = TypeVar("T")
 
 
 class FuncUnit(Generic[ArrayLikeT], ABC):

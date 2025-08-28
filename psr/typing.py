@@ -6,11 +6,14 @@ from typing import (
     Any,
     Callable,
     Generator,
+    Hashable,
     Literal,
+    Optional,
     Protocol,
     Self,
     Sequence,
     TypeAlias,
+    TypeVar,
     TypedDict,
 )
 
@@ -20,6 +23,10 @@ from scipy.optimize import LinearConstraint, NonlinearConstraint
 
 # for now, Number only represent real values; complex values are not supported
 Number: TypeAlias = int | float
+NDArrayOrNumber: TypeAlias = NDArray[Any] | Number
+HashableT = TypeVar("HashableT", bound=Hashable)
+T = TypeVar("T")
+R = TypeVar("R")
 
 
 class _ArrayLike(Protocol):
@@ -35,6 +42,7 @@ class _ArrayLike(Protocol):
 
 NestedSequence: TypeAlias = Sequence["Number | NestedSequence"]
 ArrayLike: TypeAlias = _ArrayLike | NDArray[Any]
+ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
 RngGeneratorSeed: TypeAlias = (
     int
     | Sequence[int]
@@ -61,6 +69,15 @@ OperationOptions: TypeAlias = Literal[
     "sin",
     "cos",
 ]
+
+
+DelayedConstantOptions: TypeAlias = Literal["C", "C_p", "C_n"] | str
+SequenceOfDelayedConstantOptions: TypeAlias = (
+    list[DelayedConstantOptions]
+    | tuple[DelayedConstantOptions, ...]
+    | set[DelayedConstantOptions]
+    | frozenset[DelayedConstantOptions]
+)
 
 
 class _ScipyConstraintA(TypedDict, total=True):
@@ -102,6 +119,10 @@ PSRCollectionOptions: TypeAlias = Literal[
     "operations", "variables", "constants", "delayed_constants"
 ]
 
+ScipyMinimizeFunction: TypeAlias = Callable[
+    [ArrayLikeT | Sequence[Number], ArrayLikeT, ArrayLikeT, ArrayLikeT | None], float
+]
+
 # expression generation techniques that require zero/one/two parent(s)
 ExpressionInitOptions: TypeAlias = Literal["random", "balanced", "full"]
 ExpressionEvolOptions: TypeAlias = Literal["crossover", "mutation", "reproduction"]
@@ -138,3 +159,11 @@ ScoringOptions: TypeAlias = Literal[
 ]
 BatchScoringOptions: TypeAlias = Literal["mean", "median", "max", "min"] | float
 RankingOptions: TypeAlias = Literal["softmax", "power", "rank", "linear"]
+
+# for configuration
+
+NumpyErrKeys: TypeAlias = Literal["all", "divide", "over", "under", "invalid"]
+NumpyErrVals: TypeAlias = Optional[
+    Literal["ignore", "raise", "warn", "call", "print", "log"]
+]
+NumpyErrState: TypeAlias = dict[NumpyErrKeys, NumpyErrVals]

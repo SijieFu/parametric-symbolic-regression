@@ -10,9 +10,7 @@ from numpy.typing import NDArray
 from scipy.special import softmax
 
 from .config import config
-from .typing import ExpressionHow, RankingOptions
-
-T = TypeVar("T")
+from .typing import ExpressionHow, RankingOptions, T
 
 
 class noquote_str(str):

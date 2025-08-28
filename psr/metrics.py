@@ -2,18 +2,7 @@
 score functions and metrics
 """
 
-from typing import (
-    Any,
-    Callable,
-    Generic,
-    Literal,
-    Protocol,
-    Self,
-    TypeAlias,
-    TypeVar,
-    overload,
-)
-import warnings
+from typing import Any, Callable, Generic, Literal, Protocol, Self, overload
 
 import numpy as np
 from numpy.typing import NDArray
@@ -28,17 +17,12 @@ from sklearn.metrics import (
 from .config import config
 from .typing import (
     ArrayLike,
+    ArrayLikeT,
     BatchScoringOptions,
     NestedSequence,
     Number,
     ScoringOptions,
 )
-
-ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
-ArrayOrNumber: TypeAlias = ArrayLikeT | Number
-BatchScorerFunc: TypeAlias = Callable[
-    [ArrayLikeT, *tuple[Any, ...]], float | ArrayLikeT
-]
 
 
 class ScoreFunction(Protocol):

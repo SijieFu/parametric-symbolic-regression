@@ -34,11 +34,12 @@ from .func_unit import (
 )
 from .func_unit import DelayedConstantOptions, SequenceOfDelayedConstantOptions
 from .typing import (
-    ArrayLike,
+    ArrayLikeT,
     Number,
     OperationOptions,
     PSRCollectionOptions,
     RngGeneratorSeed,
+    T,
 )
 from .utils import noquote_str
 
@@ -53,13 +54,11 @@ class _Missing:
         return False
 
 
+_missing = _Missing()
 KeyT = TypeVar("KeyT", bound=Hashable)
 ValueT = TypeVar("ValueT")
 FuncUnitT = TypeVar("FuncUnitT", bound=FuncUnit)
-T = TypeVar("T")
-_missing = _Missing()
 
-ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
 FuncUnitTypes = (
     Operation[ArrayLikeT]
     | Variable[ArrayLikeT]

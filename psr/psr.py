@@ -15,8 +15,6 @@ from typing import (
     NoReturn,
     Self,
     Sequence,
-    TypeAlias,
-    TypeVar,
     final,
     overload,
 )
@@ -33,12 +31,13 @@ from .expression import Expression, ExpressionBuilder, ExpressionTracker
 from .logging import logger
 from .metrics import Scorer, get_scorer, is_batch_scorer, is_scorer
 from .typing import (
-    ArrayLike,
+    ArrayLikeT,
     BatchScoringOptions,
     NestedSequence,
     Number,
     RankingOptions,
     RngGeneratorSeed,
+    ScipyMinimizeFunction,
     ScipyMinimizeOptions,
     ScoringOptions,
 )
@@ -56,12 +55,6 @@ class _Missing:
 
 
 _missing: Final[_Missing] = _Missing()
-ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
-ScipyMinimizeFunction: TypeAlias = Callable[
-    [*tuple[Number, ...], ArrayLikeT, ArrayLikeT, ArrayLikeT | None], float
-]
-EvolutionOptions: TypeAlias = Literal["crossover", "mutation", "reproduction"]
-evo_options = ("crossover", "mutation", "reproduction")
 
 
 @overload
