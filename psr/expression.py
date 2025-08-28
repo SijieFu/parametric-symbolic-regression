@@ -981,9 +981,12 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         Returns
         -------
-        ArrayLikeT | Number
+        ArrayLikeT | Number | tuple[ArrayLikeT | Number, OptimizeResult | None]
             The predicted target values from the fitted model. If an exception occurs and `no_raise`
             is set to True, a `nan` value will be returned.
+
+            Or a tuple containing the predicted target values and the optimization result, when
+            `return_result` is set to True.
 
         Raises
         ------
@@ -1107,8 +1110,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
         Returns
         -------
-        list[ArrayLikeT | Number]
-            The predicted target values.
+        list[ArrayLikeT | Number] | list[tuple[ArrayLikeT | Number, OptimizeResult | None]]
+            The list of predicted target values, or a list of tuples, with each tuple containing
+            the predicted target values and the optimization result per batch, when `return_result`
+            is set to True.
         """
         n_batches = len(X)
         if n_batches == 0:
