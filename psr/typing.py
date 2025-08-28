@@ -124,6 +124,17 @@ ExpressionHow: TypeAlias = (
 )
 
 # scoring options
-ScoringOptions: TypeAlias = Literal["mae", "mse", "rmse", "r2"]
+ScoringOptions: TypeAlias = Literal[
+    "mae",
+    "mape",
+    "mse",
+    "rmse",
+    "r2",
+    "log_mae",
+    "log_mape",
+    "log_mse",
+    "log_rmse",
+    "log_r2",
+]
 BatchScoringOptions: TypeAlias = Literal["mean", "median", "max", "min"] | float
 RankingOptions: TypeAlias = Literal["softmax", "power", "rank", "linear"]

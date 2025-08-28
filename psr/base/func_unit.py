@@ -891,9 +891,6 @@ class IndexedFuncUnit(ABC):
         cls._prefix_dict[prefix] = cls
         super().__init_subclass__(**kwargs)
 
-        if existing_cls is not None and config.inplace_update_:
-            inplace_cls_update(existing_cls=existing_cls, new_cls=cls)
-
     @property
     def prefix(self) -> str:
         """
@@ -2557,11 +2554,6 @@ class DelayedConstant(
     >>>     "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0),
     >>>     weight=1.0, cost=2.0
     >>> )
-    >>> # 3. use __new__
-    >>> delayed_constant_small = DelayedConstant(
-    >>>     prefix="C_s", class_name="DelayedConstantSmall", initial_guess=0.0, bounds=(-10, 10),
-    >>>     weight=1.0, cost=2.0
-    >>> )  # this will be an instance of `DelayedConstantSmall`
     """
 
     _prefix: str = "C"
@@ -2715,7 +2707,7 @@ class DelayedConstant(
         module_name = module_name or __name__
         module = sys.modules[module_name]
         existing_cls = module.__dict__.get(name, None)
-        if existing_cls and not config.inplace_update_:
+        if existing_cls:
             raise ValueError(
                 f"Class name {name!r} is already used by another subclass."
             )
@@ -2734,27 +2726,30 @@ class DelayedConstant(
         # Register the class in the module's global namespace
         setattr(module, name, new_cls)
 
-        if existing_cls:
-            inplace_cls_update(existing_cls, new_cls)
+        # if existing_cls:
+        #     inplace_cls_update(existing_cls, new_cls)
         return new_cls
 
     def __new__(
         cls,
         prefix: str | None = None,
-        class_name: str | None = None,
-        module_name: str | None = None,
         initial_guess: Number | None = None,
         bounds: tuple[Number | None, Number | None] | None = None,
         weight: Number = 1.0,
         cost: Number = 2.0,
-    ) -> Self | "DelayedConstant[ArrayLikeT]":
+    ) -> Self:
         """
-        Create a new instance if no argument is provided or dynamically create a new subclass with
-        the input parameters (similar to the :func:`create_subclass` method) and return an instance
-        of it.
+        Create a new instance if no argument is provided or update the current class with the input
+        parameters when :func:`psr.config.Config.inplace_update` is called, and return an instance
+        of the update class.
         """
+        instance = super().__new__(cls)
         if prefix is None or config.multiprocessing_:
-            return super().__new__(cls)
+            return instance
+
+        if config.allow_singleton_ and not config.inplace_update_:
+            # not in sandbox mode; no inplace update allowed
+            raise ValueError("Inplace update is not allowed/enabled.")
 
         # not in multiprocessing - the other parameters must be provided
         if not prefix.isidentifier() or prefix[-1].isdigit():
@@ -2762,85 +2757,38 @@ class DelayedConstant(
                 f"Invalid prefix: {prefix!r}. Must be a valid Python identifier "
                 "and not end with a digit."
             )
-        if class_name is None or initial_guess is None or bounds is None:
+        if initial_guess is None or not np.isfinite(initial_guess) or bounds is None:
             raise ValueError(
-                "Must provide `class_name`, `initial_guess`, and `bounds`."
+                "Must provide a finite `initial_guess`, and provide `bounds`."
             )
-        if not class_name.isidentifier():
-            raise ValueError(
-                f"Invalid class name: {class_name!r}. Must be a valid Python identifier."
-            )
+        iguess: int | float = np.clip(initial_guess, *bounds).item()
+        if weight < 0:
+            raise ValueError(f"Invalid weight: {weight!r}. Must be non-negative.")
+        if cost < 0:
+            raise ValueError(f"Invalid cost: {cost!r}. Must be non-negative.")
 
-        subclasses = [cls] + cls.__subclasses__()
-        for subcls in subclasses:
-            if config.inplace_update_:
-                break
+        if config.inplace_update_:
+            if cls.get(prefix=prefix) is not cls:
+                cls._prefix_dict[prefix] = cls
+            cls._prefix = prefix
+            cls._initial_guess = iguess
+            cls._bounds = bounds
+            cls._weight = weight
+            cls._cost = cost
+            return instance
 
-            if np.clip(initial_guess, *bounds) != subcls._initial_guess:
-                continue
-            if bounds != subcls._bounds:
-                continue
+        # in sandbox mode - still return the same class, but store data in instance
+        setattr(instance, "prefix_", prefix)
+        setattr(instance, "initial_guess_", iguess)
+        setattr(instance, "bounds_", bounds)
+        setattr(instance, "weight_", weight)
+        setattr(instance, "cost_", cost)
 
-            if not config.allow_singleton_:
-                # in sandbox mode - ignore prefix and class_name when match found
-                instance = subcls()
-                setattr(instance, "class_name_", class_name)
-                setattr(instance, "prefix_", prefix)
-                setattr(instance, "weight_", weight)
-                setattr(instance, "cost_", cost)
-                return instance
-            else:
-                # not in sandbox mode - must be unique
-                raise ValueError(
-                    f"Duplicate subclass configuration found. "
-                    f"{subcls} was already created."
-                )
-
-        # no existing config - create a new and unique subclass
-        prefix_keys = cls._prefix_dict.keys()
-        subclass_names = set(subcls.__name__ for subcls in subclasses)
-        conflict_found = prefix in prefix_keys or class_name in subclass_names
-        if conflict_found and config.allow_singleton_ and not config.inplace_update_:
-            # not in sandbox mode and no inplace update
-            raise ValueError(
-                f"Class/subclass with a same prefix or class name was already created."
-            )
-
-        prefix_original = prefix
-        while True:
-            if config.inplace_update_:
-                break
-            if prefix not in prefix_keys:
-                break
-            prefix = f"{prefix}_b"
-        class_name_original = class_name
-        while True:
-            if config.inplace_update_:
-                break
-            if class_name not in subclass_names:
-                break
-            class_name = f"{class_name}_b"
-        instance = cls.create_subclass(
-            class_name,
-            module_name or __name__,
-            prefix=prefix,
-            initial_guess=initial_guess,
-            bounds=bounds,
-            weight=weight,
-            cost=cost,
-        )()
-        if conflict_found and not config.inplace_update_:
-            setattr(instance, "class_name_", class_name_original)
-            setattr(instance, "prefix_", prefix_original)
-            setattr(instance, "weight_", weight)
-            setattr(instance, "cost_", cost)
         return instance
 
     def __init__(
         self,
         prefix: str | None = None,
-        class_name: str | None = None,
-        module_name: str | None = None,
         initial_guess: Number | None = None,
         bounds: tuple[Number | None, Number | None] | None = None,
         weight: Number = 1.0,
@@ -2882,6 +2830,10 @@ class DelayedConstant(
         """
         self.index = None
         self.fitted_value = None
+
+        if prefix and config.inplace_update_:
+            self.weight = weight
+            self.cost = cost
 
     @property
     def index(self) -> int | None:
@@ -3422,8 +3374,6 @@ class DelayedConstant(
             cls,
             (
                 cls._prefix,
-                cls.__name__,
-                None,
                 cls._initial_guess,
                 cls._bounds,
                 cls._weight,

@@ -237,3 +237,48 @@ def scores_to_weights(
         return weights / (np.sum(weights) + eps)
 
     raise ValueError(f"Unknown method: {method!r}")
+
+
+def zipsort(
+    val: NDArray[Any], /, *seqs: Sequence[Any], descending: bool = False
+) -> tuple[NDArray[Any], *tuple[Sequence[Any], ...]]:
+    """
+    Sort multiple iterables based on the sorting order of a reference array.
+
+    Parameters
+    ----------
+    val : NDArray[Any]
+        The reference array to sort by. Must be 1D.
+    *seqs : Sequence[Any]
+        The sequences to sort in the same order as `val`.
+    descending : bool, default=False
+        Whether to sort in descending order.
+
+    Returns
+    -------
+    tuple[NDArray[Any], *tuple[Sequence[Any], ...]]
+        A tuple containing the sorted reference array and the sorted sequences.
+    """
+    val = np.asarray(val)
+    if not val.ndim == 1:
+        raise ValueError("Input array must be 1D.")
+
+    if len(val) == 0:
+        return (val,) + seqs
+
+    if not all(len(seq) == len(val) for seq in seqs):
+        raise ValueError(
+            "All sequences must have the same length as the reference array."
+        )
+
+    indices = np.argsort(val)
+    if descending:
+        indices = indices[::-1]
+
+    sorted_val = val[indices]
+    idx = indices.tolist()
+    sorted_sequences = tuple(
+        seq[idx] if isinstance(seq, np.ndarray) else [seq[i] for i in idx]
+        for seq in seqs
+    )
+    return (sorted_val,) + sorted_sequences

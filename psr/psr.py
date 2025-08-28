@@ -31,7 +31,7 @@ from .base.func_unit import Constant, DelayedConstant, FuncUnit, Operation, Vari
 from .config import config
 from .expression import Expression, ExpressionBuilder, ExpressionTracker
 from .logging import logger
-from .metrics import Scorer, is_batch_scorer, is_scorer
+from .metrics import Scorer, get_scorer, is_batch_scorer, is_scorer
 from .typing import (
     ArrayLike,
     BatchScoringOptions,
@@ -423,7 +423,9 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
     random_state: RngGeneratorSeed | None, default=None
         The random seed to use for reproducibility.
     verbose: int, default=0
-        The verbosity level of the output.
+        The verbosity level of the output. This controls the number of individual performances
+        logged during the fitting process. The top `n` performances will be logged per generation,
+        where `n` is determined by the `verbose` parameter (must be an integer).
 
     Attributes
     ----------
@@ -658,7 +660,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 from .collection import PSRCollection
 
                 _builder: ExpressionBuilder[ArrayLikeT] = ExpressionBuilder(
-                    PSRCollection()
+                    psr_collection=PSRCollection()
                 )
             else:
                 raise TypeError("Expected ExpressionBuilder instance or None.")
@@ -759,6 +761,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         ),
         custom_registry: dict[str | Number, FuncUnit[ArrayLikeT]] | None = None,
         init: bool = True,
+        enforce_height: bool | None = None,
         apply_filter: bool = True,
     ) -> None:
         """
@@ -778,6 +781,12 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             A custom registry of function units to use during expression construction.
         init : bool, default=True
             Whether to initialize an unknown function unit.
+        enforce_height : bool | None, default=None
+            Whether to enforce the height of the expression tree.
+
+            The height constraints are defined in the `expression_builder` property at
+            initialization. See :class:`~psr.expression.ExpressionBuilder` for more details. If
+            `None`, the default definition of `enforce_height` in `expression_builder` is used.
         apply_filter : bool, default=True
             Whether to apply the filter function to the seed expressions.
         """
@@ -790,6 +799,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 types=types,
                 custom_registry=custom_registry,
                 init=init,
+                enforce_height=enforce_height,
                 return_tracker=True,
                 tracker_props=dict(gen=0, idx=i),
             )
@@ -994,6 +1004,14 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         fitness_scores = np.nan_to_num(fitness_scores, nan=-np.inf)
 
         if gen == 0:
+            if (sort_with or self.sort_with) == "raw":
+                indices = np.argsort(raw_scores)[::-1]
+            else:
+                indices = np.argsort(fitness_scores)[::-1]
+            trackers = [trackers[i] for i in indices]
+            raw_scores = raw_scores[indices]
+            fitness_scores = fitness_scores[indices]
+            self._trackers[0] = trackers
             self._raw_scores[0] = raw_scores
             self._fitness_scores[0] = fitness_scores
             return
@@ -1097,6 +1115,15 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         Self
             The fitted model.
         """
+        if self.verbose > 0:
+            logger.info("========== Parametric Symbolic Regression ==========")
+            try:
+                params = self.get_params(deep=False)
+            except:
+                params = {}
+            for key, value in params.items():
+                logger.info(f"{str(key):>20s}: {value!r}")
+
         if not self.warm_start:
             self.reset()
         else:
@@ -1121,7 +1148,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                     "Warm starting but the previous generations have exceeded budget. "
                     "Consider increasing `n_gen`."
                 )
-            if self.verbose:
+            if self.verbose > 0:
                 logger.info(f">>> Warm starting from generation {cgen}")
 
         cgen = self._current_gen
@@ -1145,11 +1172,11 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         self._evaluate(
             X=X_data, y=y_data, sample_weight=w_data, batch_weight=b_data, gen=0
         )
-        if self.verbose:
+        if self.verbose > 0:
             self._verbose_summary(0)
 
         for cgen in range(cgen, self.n_gen):
-            if self.verbose:
+            if self.verbose > 0:
                 logger.info(f"... working on gen {cgen + 1} ...")
             self._evolve()
             self._evaluate(
@@ -1159,7 +1186,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 batch_weight=b_data,
                 no_random_selection=(cgen == self.n_gen - 1),
             )
-            if self.verbose:
+            if self.verbose > 0:
                 self._verbose_summary()
 
             # check if early stopping
@@ -1191,7 +1218,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
                 continue
 
             # early stopping
-            if self.verbose:
+            if self.verbose > 0:
                 logger.info(
                     "********* Early Stopping Triggered "
                     f"(n_gen_no_change: {n_gen_no_change}) *********"
@@ -1441,7 +1468,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         """
         Verbose summary of the current generation.
         """
-        if not self.verbose:
+        if self.verbose <= 0:
             return
 
         if gen is None:
@@ -1457,10 +1484,34 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         fitness_scores: NDArray[np.float64] = self._fitness_scores.get(
             gen, np.array([])
         )
+
+        logger.info(
+            f"{'gen':^3s} | {'idx':^5s} | {'Raw score':^13s} | "
+            f"{'Fitness score':^13s} | {'Estimator'}"
+        )
+        for rscore, fscore, tracker in zip(
+            raw_scores[: self.verbose], fitness_scores, trackers
+        ):
+            logger.info(
+                f"{tracker.gen:^3d} | {tracker.idx:^5d} | {rscore:^13.5g} | "
+                f"{fscore:^13.5g} | {tracker.to_expression().format()}"
+            )
+
+        logger.info("----------------------------------------")
+        scoring = self.scoring
+        scorer = get_scorer(scoring)
+        logger.info(
+            f"Score ({scoring if isinstance(scoring, str) else 'custom'}): {scorer!r}"
+        )
+        if isinstance(scorer, Scorer) and not scorer.greater_is_better:
+            logger.info(
+                f"The reported score is a negated loss to ensure greater is better."
+            )
+        logger.info("----------------------------------------")
         logger.info(f"Best estimator: {trackers[0].to_expression().format()}")
         logger.info(f"     Raw score: {raw_scores[0]:.5g}")
         logger.info(f" Fitness score: {fitness_scores[0]:.5g}")
-        logger.info("----------")
+        logger.info("----------------------------------------")
         logger.info(f"    Population: {len(trackers)}")
         logger.info(
             f"   Pop. scores: {np.mean(raw_scores):.5g} ± {np.std(raw_scores):.5g}"
@@ -1474,7 +1525,10 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         Reset the model to its initial state.
         """
         self._current_gen = 0
+        _seeds = self._trackers[0]
         self._trackers.clear()
+        if _seeds:
+            self._trackers[0] = _seeds
         self._raw_scores.clear()
         self._fitness_scores.clear()
 

@@ -54,6 +54,11 @@ class Config:
         This guarantees the imported instance is imported as a new instance, and not the cached one.
         And the existing instances are not affected.
 
+        **Note**: Use the :func:`sandbox` context manager for importing a single
+        :class:`~psr.base.func_unit.FunctionUnit` instance at a time **only**. Do not attempt to use
+        this context manager to deserialize an object with multiple :class:`~psr.base.func_unit.FunctionUnit`
+        instances. Use the :func:`inplace_update` context manager, instead.
+
         See Also
         --------
         inplace_update : Context manager for enabling inplace updates in the PSR environment.
@@ -97,7 +102,10 @@ class Config:
         existing ones may be removed.
 
         This can be used to sync the current function unit collection (the PSR environment) with
-        a previously saved collection.
+        a previously saved collection. For example, if you have a serialized :class:`~psr.psr.ParametricSR`
+        or any instance containing :class:`~psr.collection.PSRCollection` or :class:`~psr.collection.FuncUnitCollection`,
+        you can use this context manager for deserialization and sync the current environment with
+        the imported one (instead of forcing the imports to comply with the current environment).
 
         See Also
         --------
