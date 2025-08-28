@@ -13,6 +13,7 @@ from typing import (
     Iterable,
     Literal,
     NoReturn,
+    Optional,
     Self,
     Sequence,
     TypeVar,
@@ -148,10 +149,10 @@ class Collection(Generic[KeyT, ValueT]):
 
     def __init__(
         self,
-        keys: Sequence[KeyT] | None = None,
-        values: Sequence[ValueT] | None = None,
+        keys: Optional[Sequence[KeyT]] = None,
+        values: Optional[Sequence[ValueT]] = None,
         /,
-        weights: Sequence[float] | None = None,
+        weights: Optional[Sequence[float]] = None,
         empty: bool = True,
     ) -> None:
         """
@@ -160,15 +161,15 @@ class Collection(Generic[KeyT, ValueT]):
 
         Parameters
         ----------
-        keys : Sequence[KeyT] | None, default=None
+        keys : Sequence[KeyT], optional
             The keys for the collection. The keys must be hashable and non-empty, unless
             `empty=True`.
 
             A key **cannot** be a list; it should be hashable such as str, int, float, tuple, etc.
             This is type-hinted but not enforced.
-        values : Sequence[ValueT] | None, default=None
+        values : Sequence[ValueT], optional
             The values for the collection. Must match the size of keys, unless `empty=True`.
-        weights : Sequence[float] | None, default=None
+        weights : Sequence[float], optional
             The weights for the collection. Must match the size of keys, unless `empty=True`. The
             weights are used for random selection from the collection. They should be non-negative.
             At least one weight must be positive. An item with a weight of 0 will never be selected.
@@ -273,7 +274,7 @@ class Collection(Generic[KeyT, ValueT]):
         return self._weights
 
     @weights.setter
-    def weights(self, new_weights: Sequence[float] | None) -> NoReturn:
+    def weights(self, new_weights: Optional[Sequence[float]]) -> NoReturn:
         """
         ## Property Setter
         **Illegal operation**: weights cannot be directly set.
@@ -356,7 +357,7 @@ class Collection(Generic[KeyT, ValueT]):
             Random number generator seed. See `numpy.random.default_rng` for more information.
         slicing : slice, optional
             A slice object to specify a subset of the collection to select from.
-        size : int | None, default=None
+        size : int, optional
             The number of items to select. This is analogous to the `size` parameter in
             `numpy.random.Generator.choice`.
 
@@ -590,7 +591,7 @@ class Collection(Generic[KeyT, ValueT]):
     def set_weight(
         self,
         key: KeyT | int,
-        weight: float | None,
+        weight: Optional[float],
         /,
         *,
         key_only: bool = True,
@@ -607,7 +608,7 @@ class Collection(Generic[KeyT, ValueT]):
         key : KeyT | int
             The key or index of the item to update. Key match precedes index match if the key type
             itself is int.
-        weight : float | None
+        weight : float, optional
             The new weight to set for the item.
         key_only : bool, default=True
             If True, the `key` parameter is seen as a **key** and **not an index**. If False, index
@@ -657,7 +658,7 @@ class Collection(Generic[KeyT, ValueT]):
         value: ValueT,
         /,
         *,
-        weight: float | None = None,
+        weight: Optional[float] = None,
         error: Literal["raise", "warn", "ignore"] = "warn",
     ) -> None:
         """
@@ -671,7 +672,7 @@ class Collection(Generic[KeyT, ValueT]):
             The key of the new item.
         value : ValueT
             The value of the new item.
-        weight : float | None
+        weight : float, optional
             The weight of the new item. If None, the default weight is used.
         error : Literal["raise", "warn", "ignore"], default="warn"
             The error handling strategy to use when checking the collection **after** a successful

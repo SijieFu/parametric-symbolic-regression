@@ -14,6 +14,7 @@ from typing import (
     Iterable,
     Literal,
     NoReturn,
+    Optional,
     Self,
     Sequence,
     TypeAlias,
@@ -28,7 +29,7 @@ import warnings
 from matplotlib.axes import Axes
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import minimize, OptimizeResult
+from scipy.optimize import curve_fit, minimize, OptimizeResult
 
 from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
 from .base.base import WeakInstanceRegistry
@@ -42,7 +43,7 @@ from .collection import (
 )
 from .config import config
 from .func_unit import dummy_func_unit
-from .metrics import Scorer, digest_batch_scores, get_scorer
+from .metrics import Scorer, digest_batch_scores, get_scaler, get_scorer
 from .typing import (
     ArrayLikeT,
     BatchScoringOptions,
@@ -52,6 +53,10 @@ from .typing import (
     ExpressionMutaOptions,
     Number,
     RngGeneratorSeed,
+    ScalingOptions,
+    ScipyCurveFitFunction,
+    ScipyCurveFitOptions,
+    CurveFitResult,
     ScipyMinimizeFunction,
     ScipyMinimizeOptions,
     ScoringOptions,
@@ -603,7 +608,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             str, Callable[[ArrayLikeT, *tuple[Number, ...]], ArrayLikeT | Number]
         ] = {}
         exec(
-            f"def evaluate(X: ArrayLikeT, {args_dc_type}):\n"
+            f"def evaluate(X: ArrayLikeT, {args_dc_type}) -> ArrayLikeT | Number:\n"
             f"    return self.forward(X=X, C=({args_dc},))",
             {"ArrayLikeT": ArrayLikeT, "Number": Number, "self": self},
             local_scope,
@@ -655,7 +660,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             f"    X: ArrayLikeT | None = None,\n"
             f"    y: ArrayLikeT | None = None,\n"
             f"    sample_weight: ArrayLikeT | None = None,\n"
-            f"):\n"
+            f") -> float:\n"
             f"    if not np.all(np.isfinite(guess)) or not np.all(np.isfinite(y)):\n"
             f"        return float('inf')\n"
             f"    y_pred = self.forward(X=X, C=guess)\n"
@@ -678,63 +683,101 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         setattr(sys.modules[__name__], "evaluate_minimize", evaluate_minimize)
         return evaluate_minimize
 
-    def formulate_curve_fit(self):
-        raise NotImplementedError
+    def formulate_curve_fit(self, y_scaling: Optional[ScalingOptions] = "log"):
+        y_scaler = get_scaler(y_scaling, None)
+
+        num_dc = len(tuple(self.iter(DelayedConstant)))
+        args_dc = ", ".join([f"arg{i}" for i in range(num_dc)])
+        args_dc_type = ", ".join([f"arg{i}: Number" for i in range(num_dc)])
+
+        # tricking type hint
+        local_scope: dict[str, ScipyCurveFitFunction[ArrayLikeT]] = {}
+        exec(
+            f"def evaluate_curve_fit(\n"
+            f"    X: ArrayLikeT, {args_dc_type}\n"
+            f") -> NDArray[np.float64]:\n"
+            f"    y = self.forward(X=X, C=({args_dc},))\n"
+            f"    if y_scaler:\n"
+            f"        y = y_scaler(y)\n"
+            f"    y = np.asarray(y).reshape(-1).astype(np.float64)\n"
+            f"    if y.size == 1:\n"
+            f"        y = np.repeat(y, len(X))\n"
+            f"    return y",
+            {
+                "ArrayLikeT": ArrayLikeT,
+                "NDArray": NDArray,
+                "Number": Number,
+                "Sequence": Sequence,
+                "np": np,
+                "self": self,
+                "y_scaler": y_scaler,
+            },
+            local_scope,
+        )
+
+        evaluate_curve_fit = local_scope["evaluate_curve_fit"]
+        evaluate_curve_fit.__module__ = __name__
+        setattr(sys.modules[__name__], "evaluate_curve_fit", evaluate_curve_fit)
+        return evaluate_curve_fit
 
     @overload
-    def fit(
+    def _fit_minimize(
         self,
         X: ArrayLikeT,
         y: ArrayLikeT,
         *,
-        sample_weight: ArrayLikeT | None = None,
-        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
-        minimize_scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
-        minimize_options: ScipyMinimizeOptions | None = None,
+        sample_weight: Optional[ArrayLikeT] = None,
+        func_minimize: Optional[ScipyMinimizeFunction[ArrayLikeT]] = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: Optional[ScipyMinimizeOptions] = None,
         random_state: RngGeneratorSeed = None,
         return_result: Literal[True],
     ) -> tuple[Self, OptimizeResult | None]: ...
     @overload
-    def fit(
+    def _fit_minimize(
         self,
         X: ArrayLikeT,
         y: ArrayLikeT,
         *,
-        sample_weight: ArrayLikeT | None = None,
-        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
-        minimize_scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
-        minimize_options: ScipyMinimizeOptions | None = None,
+        sample_weight: Optional[ArrayLikeT] = None,
+        func_minimize: Optional[ScipyMinimizeFunction[ArrayLikeT]] = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: Optional[ScipyMinimizeOptions] = None,
         random_state: RngGeneratorSeed = None,
         return_result: Literal[False] = False,
     ) -> Self: ...
     @overload
-    def fit(
+    def _fit_minimize(
         self,
         X: ArrayLikeT,
         y: ArrayLikeT,
         *,
-        sample_weight: ArrayLikeT | None = None,
-        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
-        minimize_scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
-        minimize_options: ScipyMinimizeOptions | None = None,
+        sample_weight: Optional[ArrayLikeT] = None,
+        func_minimize: Optional[ScipyMinimizeFunction[ArrayLikeT]] = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: Optional[ScipyMinimizeOptions] = None,
         random_state: RngGeneratorSeed = None,
         return_result: bool = False,
     ) -> Self | tuple[Self, OptimizeResult | None]: ...
 
-    def fit(
+    def _fit_minimize(
         self,
         X: ArrayLikeT,
         y: ArrayLikeT,
-        sample_weight: ArrayLikeT | None = None,
+        sample_weight: Optional[ArrayLikeT] = None,
         *,
-        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
+        func_minimize: Optional[ScipyMinimizeFunction[ArrayLikeT]] = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
-        minimize_options: ScipyMinimizeOptions | None = None,
+        minimize_options: Optional[ScipyMinimizeOptions] = None,
         random_state: RngGeneratorSeed = None,
         return_result: bool = False,
     ) -> Self | tuple[Self, OptimizeResult | None]:
         """
-        Fits the model to the data.
+        Fits the model to the data with a loss minimization approach.
+
+        This method optimizes the model parameters by minimizing a loss function, which is
+        customizable but may have performance issues since `scipy.optimize` will **not** have access
+        to the residuals of the predictions.
 
         Parameters
         ----------
@@ -742,9 +785,9 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The input data (2D).
         y : ArrayLikeT, 1-dimensional
             The target values (1D).
-        sample_weight : ArrayLikeT | None, default=None
+        sample_weight : ArrayLikeT, optional
             The weights for each sample in the fitting process. Should be 1-dimensional if provided.
-        func_minimize : ScipyMinimizeFunction | None, default=None (keyword-only)
+        func_minimize : ScipyMinimizeFunction, optional (keyword-only)
             The function to use for minimization. If None, the output from the `formulate_minimize`
             method will be used; if provided, the function should follow the method's output
             signature. This is implemented so that the `formulate_minimize` method does not need to
@@ -763,11 +806,11 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The scoring method will be modified so that the greater the better is enforced.
 
             If `func_minimize` is provided, the `minimize_scoring` will be ignored.
-        minimize_options : ScipyMinimizeOptions | None, default=None (keyword-only)
+        minimize_options : ScipyMinimizeOptions, optional (keyword-only)
             Arguments to pass to the `scipy.optimize.minimize` function. Not all arguments are
             supported. Arguments such as `x0` and `bounds` are compiled automatically and cannot be
             passed here.
-        random_state: RngGeneratorSeed, default=None (keyword-only)
+        random_state: RngGeneratorSeed, optional (keyword-only)
             The random seed to use for the optimization process to perturb the initial guess.
         return_result : bool, default=False (keyword-only)
             Whether to return the result of the optimization process along with the fitted model.
@@ -837,6 +880,402 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             return self, result  # type: ignore
         return self
 
+    @overload
+    def _fit_curve_fit(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        *,
+        sample_weight: Optional[ArrayLikeT] = None,
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: Literal[True],
+    ) -> tuple[Self, CurveFitResult | None]: ...
+    @overload
+    def _fit_curve_fit(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        *,
+        sample_weight: Optional[ArrayLikeT] = None,
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: Literal[False] = False,
+    ) -> Self: ...
+    @overload
+    def _fit_curve_fit(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        *,
+        sample_weight: Optional[ArrayLikeT] = None,
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: bool = False,
+    ) -> Self | tuple[Self, CurveFitResult | None]: ...
+
+    def _fit_curve_fit(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        sample_weight: Optional[ArrayLikeT] = None,
+        *,
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: bool = False,
+    ) -> Self | tuple[Self, CurveFitResult | None]:
+        """
+        Fits the model to the data with a least-squares approach (or similar).
+
+        Parameters
+        ----------
+        X : ArrayLikeT, 2-dimensional
+            The input data (2D).
+        y : ArrayLikeT, 1-dimensional
+            The target values (1D).
+        sample_weight : ArrayLikeT, optional
+            The weights for each sample in the fitting process. Should be 1-dimensional if provided.
+
+            **Note**: while :func:`~scipy.optimize.curve_fit` does not support sample weights
+            natively, the provided sample weights are converted as the `sigma` parameter for
+            `curve_fit`, if `sigma` is not defined in the `curve_fit_options` parameter.
+        func_curve_fit: ScipyCurveFitFunction[ArrayLikeT], optional
+            The function to use for curve fitting. If None, the output from the `formulate_curve_fit`
+            method will be used; if provided, the function should follow the method's output
+            signature. This is implemented so that the `formulate_curve_fit` method does not need to
+            be repeated run when fitting the multiple sets of data.
+
+            **Warning**: when providing a custom `func_curve_fit`, make sure its return values match
+            `curve_fit_y_scaling`. Otherwise, the true `y` values will be scaled but the predicted
+            values from `func_curve_fit` will not be scaled, creating inconsistencies.
+        curve_fit_y_scaling: ScalingOptions, optional
+            The scaling method to apply to the target values (y) before fitting. If None, no scaling
+            will be applied.
+
+            This can be useful when `y` spans across multiple magnitudes and the least square error
+            will be dominated by large values. For example, you can use a `log` scale of the values
+            to calculate the error in a more balanced way.
+
+            You do **not** need to scale `y` values beforehand. The scaling is handled internally.
+        curve_fit_options: ScipyCurveFitOptions, optional
+            The options to pass to the :func:`scipy.optimize.curve_fit` function. The key `options`
+            is reserved for extra keyword arguments that are not defined in the typed dict.
+        random_state: RngGeneratorSeed, default=None (keyword-only)
+            The random seed to use for the optimization process to perturb the initial guess.
+        return_result : bool, default=False (keyword-only)
+            Whether to return the result of the optimization process along with the fitted model.
+            If True, a tuple (Self, OptimizeResult | None) will be returned; if False, only the
+            fitted model will be returned, which is compatible with sklearn API.
+
+        Returns
+        -------
+        Self | tuple[Self, OptimizeResult | None]
+            The fitted model or a tuple containing the fitted model and the optimization result. If
+            the optimization result is returned as None, then it means either the optimization
+            failed or no optimization was performed because the model does not require fitting.
+
+        Raises
+        ------
+        ValueError
+            If the input data is not valid.
+        RuntimeError
+            If the optimization process fails.
+
+        See Also
+        --------
+        formulate_curve_fit : method to formulate the expression as a callable function for
+            optimization with `scipy.optimize.curve_fit`.
+        formulate :  methods to formulate the expression as callable functions for optimization with
+            `scipy.optimize.curve_fit`.
+        formulate_minimize : methods to formulate the expression as callable functions for
+            optimization with `scipy.optimize.minimize`.
+        predict : method for predicting target values with the fitted values.
+        """
+        if self.born_fitted:
+            if return_result:
+                return self, None
+            return self
+
+        if func_curve_fit is not None:
+            func = func_curve_fit
+        else:
+            func = self.formulate_curve_fit(curve_fit_y_scaling)
+
+        if sample_weight is None:
+            sigma = None
+        elif len(sample_weight) == len(X):
+            sigma = 1.0 / np.sqrt(np.asarray(sample_weight))
+        else:
+            raise ValueError(
+                "sample_weight should be 1-dimensional and have the same length as X"
+            )
+
+        curve_fit_kwargs: dict[str, Any] = {}
+        if curve_fit_options is not None:
+            curve_fit_kwargs.update(curve_fit_options)
+            curve_fit_kwargs.update(curve_fit_kwargs.pop("options", {}))
+        curve_fit_kwargs.setdefault("sigma", sigma)
+        curve_fit_kwargs.setdefault("absolute_sigma", False)
+        curve_fit_kwargs.setdefault("maxfev", 2000 * (len(self.delayed_constants) + 1))
+
+        try:
+            dcs = self.delayed_constants
+            bounds = [dc.vbounds for dc in dcs]
+            x0 = np.array([dc.initial_guess for dc in dcs])
+            if config.initial_guess_noise_scale is not None:
+                x0 += np.random.default_rng(random_state).normal(
+                    scale=abs(config.initial_guess_noise_scale), size=x0.shape
+                )
+            x0 = np.array(
+                [np.clip(x, min_, max_) for x, (min_, max_) in zip(x0, bounds)]
+            )
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", category=RuntimeWarning)
+                scaler = get_scaler(curve_fit_y_scaling, None)
+                if scaler:
+                    y_ = scaler(np.asarray(y))
+                else:
+                    y_ = np.asarray(y)
+                popt, pcov, *infodict = curve_fit(  # type: ignore
+                    func,  # type: ignore
+                    xdata=X,  # type: ignore
+                    ydata=y_,
+                    p0=x0,
+                    bounds=np.asarray(bounds, dtype=np.float64).T,  # type: ignore
+                    **curve_fit_kwargs,
+                )
+            if not np.all(np.isfinite(popt)) or len(popt) != len(dcs):
+                raise RuntimeError("Optimization produced non-finite values")
+            for dc, x in zip(dcs, popt):
+                dc.fitted_value = float(x)
+            result = (popt, pcov, *infodict)
+        except Exception:
+            result = None
+
+        if return_result:
+            return self, result  # type: ignore
+        return self
+
+    @overload
+    def fit(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        *,
+        sample_weight: Optional[ArrayLikeT] = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
+        func_minimize: Optional[ScipyMinimizeFunction[ArrayLikeT]] = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: Optional[ScipyMinimizeOptions] = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: Literal[True],
+    ) -> tuple[Self, CurveFitResult | OptimizeResult | None]: ...
+    @overload
+    def fit(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        *,
+        sample_weight: Optional[ArrayLikeT] = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
+        func_minimize: Optional[ScipyMinimizeFunction[ArrayLikeT]] = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: Optional[ScipyMinimizeOptions] = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: Literal[False] = False,
+    ) -> Self: ...
+    @overload
+    def fit(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        *,
+        sample_weight: Optional[ArrayLikeT] = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
+        func_minimize: Optional[ScipyMinimizeFunction[ArrayLikeT]] = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: Optional[ScipyMinimizeOptions] = None,
+        random_state: RngGeneratorSeed = None,
+        return_result: bool = False,
+    ) -> Self | tuple[Self, CurveFitResult | OptimizeResult | None]: ...
+
+    def fit(
+        self,
+        X: ArrayLikeT,
+        y: ArrayLikeT,
+        sample_weight: Optional[ArrayLikeT] = None,
+        *,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
+        func_minimize: Optional[ScipyMinimizeFunction[ArrayLikeT]] = None,
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
+        minimize_options: Optional[ScipyMinimizeOptions] = None,
+        random_state: Optional[RngGeneratorSeed] = None,
+        return_result: bool = False,
+    ) -> Self | tuple[Self, CurveFitResult | OptimizeResult | None]:
+        """
+        Fits the model to the data.
+
+        Parameters
+        ----------
+        X : ArrayLikeT, 2-dimensional
+            The input data (2D).
+        y : ArrayLikeT, 1-dimensional
+            The target values (1D).
+        sample_weight : ArrayLikeT, optional
+            The weights for each sample in the fitting process. Should be 1-dimensional if provided.
+
+            - For `optimize_with="curve_fit"`, the sample weights will be converted to the `sigma`
+              parameter.
+            - For `optimize_with="minimize"`, the sample weights will be applied to calculate a
+              weighted loss.
+
+        optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+            The optimization method to use for fitting the model.
+
+            - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
+            - `minimize` uses :func:`scipy.optimize.minimize` for a more flexible fitting process,
+              with a custom loss function.
+
+        func_curve_fit: ScipyCurveFitFunction[ArrayLikeT], optional
+            The function to use for curve fitting. If None, the output from the `formulate_curve_fit`
+            method will be used; if provided, the function should follow the method's output
+            signature. This is implemented so that the `formulate_curve_fit` method does not need to
+            be repeated run when fitting the multiple sets of data.
+
+            **Warning**: when providing a custom `func_curve_fit`, make sure its return values match
+            `curve_fit_y_scaling`. Otherwise, the true `y` values will be scaled but the predicted
+            values from `func_curve_fit` will not be scaled, creating inconsistencies.
+
+            Only applicable when `optimize_with="curve_fit"`.
+        curve_fit_y_scaling: ScalingOptions, optional
+            The scaling method to apply to the target values (y) before fitting. If None, no scaling
+            will be applied.
+
+            This can be useful when `y` spans across multiple magnitudes and the least square error
+            will be dominated by large values. For example, you can use a `log` scale of the values
+            to calculate the error in a more balanced way.
+
+            You do **not** need to scale `y` values beforehand. The scaling is handled internally.
+
+            Only applicable when `optimize_with="curve_fit"`.
+        curve_fit_options: ScipyCurveFitOptions, optional
+            The options to pass to the :func:`scipy.optimize.curve_fit` function. The key `options`
+            is reserved for extra keyword arguments that are not defined in the typed dict.
+
+            Only applicable when `optimize_with="curve_fit"`.
+        func_minimize : ScipyMinimizeFunction, optional
+            The function to use for minimization. If None, the output from the `formulate_minimize`
+            method will be used; if provided, the function should follow the method's output
+            signature. This is implemented so that the `formulate_minimize` method does not need to
+            be repeated run when fitting the multiple sets of data.
+
+            `minimize_scoring` will be ignored if `func_minimize` is provided.
+
+            Only applicable when `optimize_with="minimize"`.
+        minimize_scoring : ScoringOptions | str | Scorer, default="rmse" (keyword-only)
+            The scoring method to use for evaluating the fit. Can be a string or a custom Scorer
+            object. If a string is provided, it should be one of the supported methods:
+
+                - "mae": Mean Absolute Error
+                - "mse": Mean Squared Error
+                - "rmse": Root Mean Squared Error
+                - "r2": R2 Score
+                - "log_<scoring_method>": Logarithmic transformation-based error/score.
+
+            The scoring method will be modified so that the greater the better is enforced.
+
+            If `func_minimize` is provided, the `minimize_scoring` will be ignored.
+
+            Only applicable when `optimize_with="minimize"`.
+        minimize_options : ScipyMinimizeOptions, optional
+            Arguments to pass to the `scipy.optimize.minimize` function. Not all arguments are
+            supported. Arguments such as `x0` and `bounds` are compiled automatically and cannot be
+            passed here.
+
+            Only applicable when `optimize_with="minimize"`.
+        random_state: RngGeneratorSeed, optional
+            The random seed to use for the optimization process to perturb the initial guess.
+        return_result : bool, default=False (keyword-only)
+            Whether to return the result of the optimization process along with the fitted model.
+            If True, a tuple (Self, OptimizeResult | None) will be returned; if False, only the
+            fitted model will be returned, which is compatible with sklearn API.
+
+        Returns
+        -------
+        Self | tuple[Self, OptimizeResult | None]
+            The fitted model or a tuple containing the fitted model and the optimization result. If
+            the optimization result is returned as None, then it means either the optimization
+            failed or no optimization was performed because the model does not require fitting.
+
+        Raises
+        ------
+        ValueError
+            If the input data is not valid.
+        RuntimeError
+            If the optimization process fails.
+
+        See Also
+        --------
+        formulate :  methods to formulate the expression as callable functions for optimization with
+            `scipy.optimize.curve_fit`.
+        formulate_minimize : methods to formulate the expression as callable functions for
+            optimization with `scipy.optimize.minimize`.
+        predict : method for predicting target values with the fitted values.
+        """
+        if self.born_fitted:
+            if return_result:
+                return self, None
+            return self
+
+        if optimize_with == "curve_fit":
+            scaler = get_scaler(curve_fit_y_scaling, None)
+            with np.errstate(**config.np_errstate):
+                return self._fit_curve_fit(
+                    X,
+                    y if not scaler else scaler(np.asarray(y)),  # type: ignore
+                    sample_weight=sample_weight,
+                    func_curve_fit=func_curve_fit,
+                    curve_fit_y_scaling=curve_fit_y_scaling,
+                    curve_fit_options=curve_fit_options,
+                    random_state=random_state,
+                    return_result=return_result,
+                )
+
+        if optimize_with == "minimize":
+            with np.errstate(**config.np_errstate):
+                return self._fit_minimize(
+                    X,
+                    y,
+                    sample_weight=sample_weight,
+                    func_minimize=func_minimize,
+                    minimize_scoring=minimize_scoring,
+                    minimize_options=minimize_options,
+                    random_state=random_state,
+                    return_result=return_result,
+                )
+
+        raise ValueError(f"Unknown optimization request: {optimize_with}")
+
     def predict(self, X: ArrayLikeT, **kwargs: Any) -> ArrayLikeT | Number:
         """
         Predicts the target values for the given input data.
@@ -875,19 +1314,27 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None,
-        func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None,
+        optimize_with: Literal["curve_fit", "minimize"],
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]],
+        curve_fit_y_scaling: Optional[ScalingOptions],
+        curve_fit_options: Optional[ScipyCurveFitOptions],
+        func_minimize: ScipyMinimizeFunction[ArrayLikeT],
         minimize_scoring: ScoringOptions | str | Scorer,
         minimize_options: ScipyMinimizeOptions | None,
         random_state: RngGeneratorSeed,
         return_result: Literal[True],
         no_raise: bool = False,
-    ) -> tuple[ArrayLikeT | Number, OptimizeResult | None]: ...
+    ) -> tuple[ArrayLikeT | Number, CurveFitResult | OptimizeResult | None]: ...
     @overload
     def fit_predict(
         self,
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
@@ -895,13 +1342,17 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         *,
         return_result: Literal[True],
         no_raise: bool = False,
-    ) -> tuple[ArrayLikeT | Number, OptimizeResult | None]: ...
+    ) -> tuple[ArrayLikeT | Number, CurveFitResult | OptimizeResult | None]: ...
     @overload
     def fit_predict(
         self,
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
@@ -915,26 +1366,42 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
         random_state: RngGeneratorSeed = None,
         return_result: bool = False,
         no_raise: bool = False,
-    ) -> ArrayLikeT | Number | tuple[ArrayLikeT | Number, OptimizeResult | None]: ...
+    ) -> (
+        ArrayLikeT
+        | Number
+        | tuple[ArrayLikeT | Number, CurveFitResult | OptimizeResult | None]
+    ): ...
 
     def fit_predict(
         self,
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
         random_state: RngGeneratorSeed = None,
         return_result: bool = False,
         no_raise: bool = False,
-    ) -> ArrayLikeT | Number | tuple[ArrayLikeT | Number, OptimizeResult | None]:
+    ) -> (
+        ArrayLikeT
+        | Number
+        | tuple[ArrayLikeT | Number, CurveFitResult | OptimizeResult | None]
+    ):
         """
         Fit the model to the data and return the prediction results.
 
@@ -948,29 +1415,17 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The target values (1D).
         sample_weight : ArrayLikeT | None, default=None
             The weights for each sample in the fitting process. Should be 1-dimensional if provided.
-        func_minimize : ScipyMinimizeFunction | None, default=None
-            The function to use for minimization. If None, the output from the `formulate_minimize`
-            method will be used; if provided, the function should follow the method's output
-            signature. This is implemented so that the `formulate_minimize` method does not need to
-            be repeated run when fitting the multiple sets of data.
+        optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+            The optimization method to use for fitting the model.
 
-            `minimize_scoring` will be ignored if `func_minimize` is provided.
-        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
-            The scoring method to use for evaluating the fit. Can be a string or a custom Scorer
-            object. If a string is provided, it should be one of the supported methods:
+            - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
+            - `minimize` uses :func:`scipy.optimize.minimize` for a more flexible fitting process,
+              with a custom loss function.
 
-                - "mae": Mean Absolute Error
-                - "mse": Mean Squared Error
-                - "rmse": Root Mean Squared Error
-                - "r2": R2 Score
-
-            The scoring method will be modified so that the greater the better is enforced.
-
-            If `func_minimize` is provided, the `minimize_scoring` will be ignored.
-        minimize_options : ScipyMinimizeOptions | None, default=None
-            Arguments to pass to the `scipy.optimize.minimize` function. Not all arguments are
-            supported. Arguments such as `x0` and `bounds` are compiled automatically and cannot be
-            passed here.
+        func_curve_fit, curve_fit_y_scaling, curve_fit_options : Any
+            See :func:`fit`.
+        func_minimize, minimize_scoring, minimize_options : Any
+            See :func:`fit`.
         random_state: RngGeneratorSeed, default=None (keyword-only)
             The random seed to use for the optimization process to perturb the initial guess.
         return_result: bool, default=False
@@ -1009,6 +1464,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                     X=X,
                     y=y,
                     sample_weight=sample_weight,
+                    optimize_with=optimize_with,
+                    func_curve_fit=func_curve_fit,
+                    curve_fit_y_scaling=curve_fit_y_scaling,
+                    curve_fit_options=curve_fit_options,
                     func_minimize=func_minimize,
                     minimize_scoring=minimize_scoring,
                     minimize_options=minimize_options,
@@ -1026,6 +1485,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                 X=X,
                 y=y,
                 sample_weight=sample_weight,
+                optimize_with=optimize_with,
+                func_curve_fit=func_curve_fit,
+                curve_fit_y_scaling=curve_fit_y_scaling,
+                curve_fit_options=curve_fit_options,
                 func_minimize=func_minimize,
                 minimize_scoring=minimize_scoring,
                 minimize_options=minimize_options,
@@ -1045,13 +1508,17 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
         random_state: RngGeneratorSeed = None,
         return_result: Literal[True],
         n_jobs: int | None = None,
-    ) -> list[tuple[ArrayLikeT | Number, OptimizeResult | None]]: ...
+    ) -> list[tuple[ArrayLikeT | Number, CurveFitResult | OptimizeResult | None]]: ...
     @overload
     def batch_fit_predict(
         self,
@@ -1059,6 +1526,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
@@ -1073,6 +1544,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
@@ -1081,7 +1556,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         n_jobs: int | None = None,
     ) -> (
         list[ArrayLikeT | Number]
-        | list[tuple[ArrayLikeT | Number, OptimizeResult | None]]
+        | list[tuple[ArrayLikeT | Number, CurveFitResult | OptimizeResult | None]]
     ):
         """
         Fits the :class:`Expression` model to a series of data (X-y pairs) and returns the
@@ -1095,12 +1570,17 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The target values, a 2D array or a list of 1D arrays.
         sample_weight : ArrayLikeT | None, default=None
             The sample weights. Should match the shape of y; a 2D array or a list of 1D arrays/None.
-        func_minimize : ScipyMinimizeFunction[ArrayLikeT] | None, default=None
-            The function to minimize.
-        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
-            The scoring method to use.
-        minimize_options : ScipyMinimizeOptions | None, default=None
-            The options for the minimization process.
+        optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+            The optimization method to use for fitting the model.
+
+            - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
+            - `minimize` uses :func:`scipy.optimize.minimize` for a more flexible fitting process,
+              with a custom loss function.
+
+        func_curve_fit, curve_fit_y_scaling, curve_fit_options : Any
+            See :func:`fit`.
+        func_minimize, minimize_scoring, minimize_options : Any
+            See :func:`fit`.
         random_state : RngGeneratorSeed, default=None
             The random seed to use for the optimization process to perturb the initial guess.
         n_jobs : int | None, default=None
@@ -1134,8 +1614,16 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                     "Inconsistent lengths between X and sample_weight in the batch data."
                 )
 
-        if func_minimize is None and not self.born_fitted:
-            func_minimize = self.formulate_minimize(minimize_scoring=minimize_scoring)
+        if optimize_with == "curve_fit":
+            if func_curve_fit is None and not self.born_fitted:
+                func_curve_fit = self.formulate_curve_fit(curve_fit_y_scaling)
+            func_minimize = None
+        else:
+            if func_minimize is None and not self.born_fitted:
+                func_minimize = self.formulate_minimize(
+                    minimize_scoring=minimize_scoring
+                )
+            func_curve_fit = None
 
         n_cpus = cpu_count()
         if n_jobs is None:
@@ -1154,6 +1642,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                     X=x_i,
                     y=y_i,
                     sample_weight=w_i,
+                    optimize_with=optimize_with,
+                    func_curve_fit=func_curve_fit,
+                    curve_fit_y_scaling=curve_fit_y_scaling,
+                    curve_fit_options=curve_fit_options,
                     func_minimize=func_minimize,
                     minimize_scoring=minimize_scoring,
                     minimize_options=minimize_options,
@@ -1174,6 +1666,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                         x_i,
                         y_i,
                         w_i,
+                        optimize_with,
+                        func_curve_fit,
+                        curve_fit_y_scaling,
+                        curve_fit_options,
                         func_minimize,
                         minimize_scoring,
                         minimize_options,
@@ -1191,6 +1687,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
@@ -1212,30 +1712,18 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The target values (1D)
         sample_weight : ArrayLikeT | None, default=None
             The weights for each sample in the fitting process. Should be 1-dimensional if provided.
-        func_minimize : ScipyMinimizeFunction | None, default=None
-            The function to use for minimization. If None, the output from the `formulate_minimize`
-            method will be used; if provided, the function should follow the method's output
-            signature. This is implemented so that the `formulate_minimize` method does not need to
-            be repeated run when fitting the multiple sets of data.
+        optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+            The optimization method to use for fitting the model.
 
-            `minimize_scoring` will be ignored if `func_minimize` is provided.
-        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
-            The scoring method to use for evaluating the fit. Can be a string or a custom Scorer
-            object. If a string is provided, it should be one of the supported methods:
+            - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
+            - `minimize` uses :func:`scipy.optimize.minimize` for a more flexible fitting process,
+              with a custom loss function.
 
-                - "mae": Mean Absolute Error
-                - "mse": Mean Squared Error
-                - "rmse": Root Mean Squared Error
-                - "r2": R2 Score
-
-            The scoring method will be modified so that the greater the better is enforced.
-
-            If `func_minimize` is provided, the `minimize_scoring` will be ignored.
-        minimize_options : ScipyMinimizeOptions | None, default=None
-            Arguments to pass to the `scipy.optimize.minimize` function. Not all arguments are
-            supported. Arguments such as `x0` and `bounds` are compiled automatically and cannot be
-            passed here.
-        scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
+        func_curve_fit, curve_fit_y_scaling, curve_fit_options : Any
+            See :func:`fit`.
+        func_minimize, minimize_scoring, minimize_options : Any
+            See :func:`fit`.
+        scoring : ScoringOptions | str | Scorer, default="rmse"
             The scoring method to use between the predicted values (after fitting) and the true
             values. A score is returned as a single float value, with higher values indicating a
             better fit. For a loss-based metric, its negative will be returned as the score.
@@ -1285,6 +1773,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                 X=X,
                 y=y,
                 sample_weight=sample_weight,
+                optimize_with=optimize_with,
+                func_curve_fit=func_curve_fit,
+                curve_fit_y_scaling=curve_fit_y_scaling,
+                curve_fit_options=curve_fit_options,
                 func_minimize=func_minimize,
                 minimize_scoring=minimize_scoring,
                 minimize_options=minimize_options,
@@ -1306,6 +1798,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
@@ -1322,6 +1818,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
@@ -1338,6 +1838,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
@@ -1354,6 +1858,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
@@ -1375,12 +1883,17 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The target values, a 2D array or a list of 1D arrays.
         sample_weight : ArrayLikeT | None, default=None
             The sample weights. Should match the shape of y; a 2D array or a list of 1D arrays/None.
-        func_minimize : ScipyMinimizeFunction[ArrayLikeT] | None, default=None
-            The function to minimize.
-        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
-            The scoring method to use.
-        minimize_options : ScipyMinimizeOptions | None, default=None
-            The options for the minimization process.
+        optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+            The optimization method to use for fitting the model.
+
+            - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
+            - `minimize` uses :func:`scipy.optimize.minimize` for a more flexible fitting process,
+              with a custom loss function.
+
+        func_curve_fit, curve_fit_y_scaling, curve_fit_options : Any
+            See :func:`fit`.
+        func_minimize, minimize_scoring, minimize_options : Any
+            See :func:`fit`.
         scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
             The scoring method to use between the predicted values (after fitting) and the true
             values. A score is returned as a single float value, with higher values indicating a
@@ -1406,7 +1919,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             - *float*: a quantile value between 0 and 1 (inclusive). The returned value will be the
               score at the specified quantile across all batches.
 
-        batch_weight : ArrayLikeT | None = None
+        batch_weight : ArrayLikeT | None, default=None
             The weight to apply to each batch for a digested score of all batches with
             `batch_scoring`. If `None`, all batches are equally weighted.
         random_state : RngGeneratorSeed, default=None
@@ -1442,8 +1955,16 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                     "Inconsistent lengths between X and sample_weight in the batch data."
                 )
 
-        if func_minimize is None and not self.born_fitted:
-            func_minimize = self.formulate_minimize(minimize_scoring=minimize_scoring)
+        if optimize_with == "curve_fit":
+            if func_curve_fit is None and not self.born_fitted:
+                func_curve_fit = self.formulate_curve_fit(curve_fit_y_scaling)
+            func_minimize = None
+        else:
+            if func_minimize is None and not self.born_fitted:
+                func_minimize = self.formulate_minimize(
+                    minimize_scoring=minimize_scoring
+                )
+            func_curve_fit = None
 
         n_cpus = cpu_count()
         if n_jobs is None:
@@ -1462,6 +1983,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                     X=x_i,
                     y=y_i,
                     sample_weight=w_i,
+                    optimize_with=optimize_with,
+                    func_curve_fit=func_curve_fit,
+                    curve_fit_y_scaling=curve_fit_y_scaling,
+                    curve_fit_options=curve_fit_options,
                     func_minimize=func_minimize,
                     minimize_scoring=minimize_scoring,
                     minimize_options=minimize_options,
@@ -1481,6 +2006,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
                             x_i,
                             y_i,
                             w_i,
+                            optimize_with,
+                            func_curve_fit,
+                            curve_fit_y_scaling,
+                            curve_fit_options,
                             func_minimize,
                             minimize_scoring,
                             minimize_options,

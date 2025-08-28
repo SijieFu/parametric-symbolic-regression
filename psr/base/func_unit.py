@@ -2537,19 +2537,19 @@ class DelayedConstant(
     --------
     >>> # 1. use explicit subclassing - no type hint though
     >>> class DelayedConstantPos(
-    >>>     DelayedConstant, prefix="C_p", initial_guess=1.0, bounds=(0, None),
-    >>>     weight=1.0, cost=2.0
-    >>> ):
-    >>>     pass
+    ...     DelayedConstant, prefix="C_p", initial_guess=1.0, bounds=(0, None),
+    ...     weight=1.0, cost=2.0
+    ... ):
+    ...     pass
     >>> # 2. use built-in class method with type hint
     >>> DelayedConstantNeg = DelayedConstant.create_subclass(
-    >>>     "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0),
-    >>>     weight=1.0, cost=2.0
-    >>> )
+    ...     "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0),
+    ...     weight=1.0, cost=2.0
+    ... )
     """
 
     _prefix: str = "C"
-    _initial_guess: Number = 0.0
+    _initial_guess: Number = 1.0
     _bounds: tuple[Number | None, Number | None] = (None, None)
     _weight: Number = 1.0
     _cost: Number = 2.0
@@ -2753,6 +2753,8 @@ class DelayedConstant(
             raise ValueError(
                 "Must provide a finite `initial_guess`, and provide `bounds`."
             )
+        if any(b is not None and np.isnan(b) for b in bounds):
+            raise ValueError(f"Invalid bounds: {bounds!r}. Must not contain NaN.")
         iguess: int | float = np.clip(initial_guess, *bounds).item()
         if weight < 0:
             raise ValueError(f"Invalid weight: {weight!r}. Must be non-negative.")
@@ -3053,6 +3055,22 @@ class DelayedConstant(
         raise ValueError(
             "Bounds of a delayed constant cannot be changed. "
             "Define a new subclass of `DelayedConstant` instead."
+        )
+
+    @property
+    def vbounds(self) -> tuple[Number, Number]:
+        """
+        Value-based bounds for the delayed constant after mapping `None` to infinity.
+
+        Returns
+        -------
+        tuple[Number, Number]
+            The value-based bounds for the delayed constant.
+        """
+        bounds = self.__class__._bounds
+        return (
+            bounds[0] if bounds[0] is not None else float("-inf"),
+            bounds[1] if bounds[1] is not None else float("inf"),
         )
 
     @property

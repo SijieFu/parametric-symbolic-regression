@@ -13,6 +13,7 @@ from typing import (
     Iterable,
     Literal,
     NoReturn,
+    Optional,
     Self,
     Sequence,
     final,
@@ -29,7 +30,7 @@ from .base.func_unit import Constant, DelayedConstant, FuncUnit, Operation, Vari
 from .config import config
 from .expression import Expression, ExpressionBuilder, ExpressionTracker
 from .logging import logger
-from .metrics import Scorer, get_scorer, is_batch_scorer, is_scorer
+from .metrics import Scorer, get_scorer, is_batch_scorer, is_scaler, is_scorer
 from .typing import (
     ArrayLikeT,
     BatchScoringOptions,
@@ -37,6 +38,9 @@ from .typing import (
     Number,
     RankingOptions,
     RngGeneratorSeed,
+    ScalingOptions,
+    ScipyCurveFitFunction,
+    ScipyCurveFitOptions,
     ScipyMinimizeFunction,
     ScipyMinimizeOptions,
     ScoringOptions,
@@ -63,6 +67,10 @@ def _batch_evaluate_per_expression(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None = None,
+    optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+    func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+    curve_fit_y_scaling: Optional[ScalingOptions] = None,
+    curve_fit_options: Optional[ScipyCurveFitOptions] = None,
     func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
     minimize_scoring: ScoringOptions | str | Scorer = "rmse",
     minimize_options: ScipyMinimizeOptions | None = None,
@@ -78,6 +86,10 @@ def _batch_evaluate_per_expression(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None,
+    optimize_with: Literal["curve_fit", "minimize"],
+    func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]],
+    curve_fit_y_scaling: Optional[ScalingOptions],
+    curve_fit_options: Optional[ScipyCurveFitOptions],
     func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None,
     minimize_scoring: ScoringOptions | str | Scorer,
     minimize_options: ScipyMinimizeOptions | None,
@@ -93,6 +105,10 @@ def _batch_evaluate_per_expression(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None = None,
+    optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+    func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+    curve_fit_y_scaling: Optional[ScalingOptions] = None,
+    curve_fit_options: Optional[ScipyCurveFitOptions] = None,
     func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
     minimize_scoring: ScoringOptions | str | Scorer = "rmse",
     minimize_options: ScipyMinimizeOptions | None = None,
@@ -109,6 +125,10 @@ def _batch_evaluate_per_expression(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None = None,
+    optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+    func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+    curve_fit_y_scaling: Optional[ScalingOptions] = None,
+    curve_fit_options: Optional[ScipyCurveFitOptions] = None,
     func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
     minimize_scoring: ScoringOptions | str | Scorer = "rmse",
     minimize_options: ScipyMinimizeOptions | None = None,
@@ -125,6 +145,10 @@ def _batch_evaluate_per_expression(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None = None,
+    optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+    func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+    curve_fit_y_scaling: Optional[ScalingOptions] = None,
+    curve_fit_options: Optional[ScipyCurveFitOptions] = None,
     func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
     minimize_scoring: ScoringOptions | str | Scorer = "rmse",
     minimize_options: ScipyMinimizeOptions | None = None,
@@ -150,13 +174,18 @@ def _batch_evaluate_per_expression(
         The target values, a 2D array or a list of 1D arrays.
     sample_weight : ArrayLikeT | None, default=None
         The sample weights. Should match the shape of y; a 2D array or a list of 1D arrays/None.
-    func_minimize : ScipyMinimizeFunction[ArrayLikeT] | None, default=None
-        The function to minimize.
-    minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
-        The scoring method to use.
-    minimize_options : ScipyMinimizeOptions | None, default=None
-        The options for the minimization process.
-    scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
+    optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+        The optimization method to use for fitting the model.
+
+        - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
+        - `minimize` uses :func:`scipy.optimize.minimize` for a more flexible fitting process,
+            with a custom loss function.
+
+    func_curve_fit, curve_fit_y_scaling, curve_fit_options : Any
+        See :func:`psr.expression.Expression.fit`.
+    func_minimize, minimize_scoring, minimize_options : Any
+        See :func:`psr.expression.Expression.fit`.
+    scoring : ScoringOptions | str | Scorer, default="rmse"
         The scoring method to use between the predicted values (after fitting) and the true
         values. A score is returned as a single float value, with higher values indicating a
         better fit. For a loss-based metric, its negative will be returned as the score.
@@ -206,6 +235,10 @@ def _batch_evaluate_per_expression(
         X,
         y,
         sample_weight=sample_weight,
+        optimize_with=optimize_with,
+        func_curve_fit=func_curve_fit,
+        curve_fit_y_scaling=curve_fit_y_scaling,
+        curve_fit_options=curve_fit_options,
         func_minimize=func_minimize,
         minimize_scoring=minimize_scoring,
         minimize_options=minimize_options,
@@ -222,6 +255,10 @@ def _batch_evaluate(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None = None,
+    optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+    func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
+    curve_fit_y_scaling: Optional[ScalingOptions] = None,
+    curve_fit_options: Optional[ScipyCurveFitOptions] = None,
     func_minimize: ScipyMinimizeFunction[ArrayLikeT] | None = None,
     minimize_scoring: ScoringOptions | str | Scorer = "rmse",
     minimize_options: ScipyMinimizeOptions | None = None,
@@ -270,6 +307,10 @@ def _batch_evaluate(
                 X,
                 y,
                 sample_weight=sample_weight,
+                optimize_with=optimize_with,
+                func_curve_fit=func_curve_fit,
+                curve_fit_y_scaling=curve_fit_y_scaling,
+                curve_fit_options=curve_fit_options,
                 func_minimize=func_minimize,
                 minimize_scoring=minimize_scoring,
                 minimize_options=minimize_options,
@@ -293,6 +334,10 @@ def _batch_evaluate(
                         X,
                         y,
                         sample_weight,
+                        optimize_with,
+                        func_curve_fit,
+                        curve_fit_y_scaling,
+                        curve_fit_options,
                         func_minimize,
                         minimize_scoring,
                         minimize_options,
@@ -454,6 +499,9 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         n_elite: int = 10,
         n_survivor: int = 20,
         propagate_seeds: bool = True,
+        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        curve_fit_y_scaling: Optional[ScalingOptions] = None,
+        curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
         minimize_options: ScipyMinimizeOptions | None = None,
         scoring: ScoringOptions | str | Scorer = "rmse",
@@ -580,6 +628,15 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         self.n_per_gen = n_per_gen
         self.n_elite = n_elite
         self.n_survivor = n_survivor
+
+        if optimize_with not in ("curve_fit", "minimize"):
+            raise ValueError(f"Invalid optimize_with: {optimize_with!r}")
+        self.optimize_with: Literal["curve_fit", "minimize"] = optimize_with
+
+        if not is_scaler(curve_fit_y_scaling):
+            raise ValueError(f"Invalid curve_fit_y_scaling: {curve_fit_y_scaling!r}")
+        self.curve_fit_y_scaling: ScalingOptions | None = curve_fit_y_scaling
+        self.curve_fit_options = curve_fit_options
 
         if not is_scorer(minimize_scoring):
             raise ValueError(f"Invalid minimize_scoring: {minimize_scoring!r}")
@@ -962,6 +1019,10 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             X=X,  # type: ignore
             y=y,  # type: ignore
             sample_weight=sample_weight,  # type: ignore
+            optimize_with=self.optimize_with,
+            func_curve_fit=None,
+            curve_fit_y_scaling=self.curve_fit_y_scaling,
+            curve_fit_options=self.curve_fit_options,
             func_minimize=None,
             minimize_scoring=self.minimize_scoring,
             minimize_options=self.minimize_options,

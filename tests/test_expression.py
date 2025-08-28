@@ -46,7 +46,10 @@ def test_expression_basics():
     y = X[:, 1] + answer + 1
     _, fit_result = add1.fit(X, y, return_result=True)
     assert fit_result is not None, "Fitting should return a result"
-    assert np.isclose(answer, fit_result.x[0]), "Fitting result is incorrect"
+    if isinstance(fit_result, tuple):
+        assert np.isclose(answer, fit_result[0][0]), "Fitting result is incorrect"
+    else:
+        assert np.isclose(answer, fit_result.x[0]), "Fitting result is incorrect"
 
     # check visualization - this should run successfully
     with warnings.catch_warnings():

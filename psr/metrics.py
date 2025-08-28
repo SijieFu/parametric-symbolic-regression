@@ -2,7 +2,18 @@
 score functions and metrics
 """
 
-from typing import Any, Callable, Generic, Literal, Protocol, Self, overload
+from functools import partial
+from typing import (
+    Any,
+    Final,
+    Generic,
+    Literal,
+    Protocol,
+    Self,
+    TypeGuard,
+    final,
+    overload,
+)
 
 import numpy as np
 from numpy.typing import NDArray
@@ -21,8 +32,134 @@ from .typing import (
     BatchScoringOptions,
     NestedSequence,
     Number,
+    ScalingCallable,
+    ScalingOptions,
     ScoringOptions,
+    scaling_options,
+    T,
 )
+
+
+class _Missing:
+    """
+    Marker class for missing values.
+    """
+
+    @final
+    def __bool__(self) -> bool:
+        return False
+
+
+_missing: Final[_Missing] = _Missing()
+
+
+def is_scaler(scaling: Any, /) -> TypeGuard[ScalingOptions | None]:
+    """
+    Check if a scaling option is a valid scaler (scaling function).
+
+    Parameters
+    ----------
+    scaling : Any
+        The scaling option to check.
+
+    Returns
+    -------
+    bool
+        True if the scaling option is a valid scaler, False otherwise.
+    """
+    if scaling is None:
+        return True
+    if isinstance(scaling, str) and scaling in scaling_options:
+        return True
+    return False
+
+
+@overload
+def get_scaler(
+    scaling: ScalingOptions, default: Any = _missing, /
+) -> ScalingCallable: ...
+@overload
+def get_scaler(scaling: None, default: Any = _missing, /) -> None: ...
+@overload
+def get_scaler(
+    scaling: ScalingOptions | None | Any, default: T = _missing, /
+) -> ScalingCallable | None | T: ...
+
+
+def get_scaler(
+    scaling: ScalingOptions | None | Any, default: T = _missing, /
+) -> ScalingCallable | None | T:
+    """
+    Get the scaling function based on the provided scaling option.
+
+    Parameters
+    ----------
+    scaling : Literal["log", "square"] | None
+        The scaling option to use. If None, no scaling will be applied.
+
+    Returns
+    -------
+    ScalingCallable | None
+        The scaling function, or None if no scaling is to be applied.
+
+    Raises
+    ------
+    ValueError
+        If the provided scaling option is not recognized.
+    """
+    if scaling is None:
+        return None
+    if isinstance(scaling, str):
+        match scaling:
+            case "log":
+                return np.log10  # type: ignore
+            case "square":
+                return np.square  # type: ignore
+            case _:
+                if default is not _missing:
+                    return default
+                raise ValueError(f"Unknown scaling method: {scaling!r}")
+    if default is not _missing:
+        return default
+    raise ValueError(f"Invalid scaling method: {scaling!r}")
+
+
+def get_inverse_scaler(
+    scaling: ScalingOptions | None | Any, default: T = _missing, /
+) -> ScalingCallable | None | T:
+    """
+    Get the inverse scaling function based on the provided scaling option.
+
+    Parameters
+    ----------
+    scaling : Literal["log", "square"] | None
+        The scaling option to use. If None, no scaling will be applied.
+
+    Returns
+    -------
+    ScalingCallable | None
+        The inverse scaling function, or None if no scaling is to be applied.
+
+    Raises
+    ------
+    ValueError
+        If the provided scaling option is not recognized.
+    """
+    if scaling is None:
+        return None
+    if isinstance(scaling, str):
+        match scaling:
+            case "log":
+                return partial(np.power, 10)
+            case "square":
+                return np.sqrt  # type: ignore
+            case _:
+                if default is not _missing:
+                    return default
+                raise ValueError(f"Unknown scaling method: {scaling!r}")
+    if default is not _missing:
+        return default
+    raise ValueError(f"Invalid scaling method: {scaling!r}")
 
 
 class ScoreFunction(Protocol):
@@ -78,14 +215,7 @@ class Scorer(Generic[ArrayLikeT]):
         high: Number | None = None,
         worst: Number | None = None,
         greater_is_better: bool = True,
-        pre_scaling: (
-            Literal["log"]
-            | Callable[
-                [ArrayLikeT | NDArray[Any] | Number], ArrayLikeT | NDArray[Any] | Number
-            ]
-            | str
-            | None
-        ) = None,
+        y_scaling: ScalingOptions | None = None,
     ) -> None:
         """
         Initialize the Scorer with the given parameters.
@@ -120,7 +250,7 @@ class Scorer(Generic[ArrayLikeT]):
         greater_is_better : bool, default=True (keyword-only)
             Whether a greater score is better. If False, the score will be negated. Note that `low`,
             `high`, and `nan` definitions are **not** dependent on `greater_is_better`.
-        pre_scaling : Literal["log"] | Callable[[ArrayLikeT | NDArray[Any] | Number], ArrayLikeT | NDArray[Any] | Number] | str | None, default=None (keyword-only)
+        y_scaling : Literal["log"] | None, default=None (keyword-only)
             The pre-scaling method to apply to input true values and predicted values before passing
             them to the scoring/loss function.
 
@@ -128,8 +258,9 @@ class Scorer(Generic[ArrayLikeT]):
               several orders of magnitude and are not normally distributed. For example, in non-log
               scale, large values can dominate the loss function, making it difficult to optimize
               accuracy for small values.
-            - *callable*: A user-defined function that takes values as input and returns the scaled
-              values, e.g., `log`.
+            - `square`: Apply square scaling, which can be useful for emphasizing larger values. But
+              since least square already has a built-in mechanism for handling this, it may not be
+              necessary to apply additional scaling.
             - `None`: No pre-scaling will be applied.
         """
         self.score_func = score_func
@@ -137,15 +268,7 @@ class Scorer(Generic[ArrayLikeT]):
         self.high = float("inf") if high is None else high
         self.greater_is_better = greater_is_better
         self.worst = worst
-
-        if pre_scaling is not None:
-            if isinstance(pre_scaling, str) and pre_scaling in ("log",):
-                pass
-            elif callable(pre_scaling):
-                pass
-            else:
-                raise ValueError("Invalid pre_scaling value.")
-        self.pre_scaling = pre_scaling
+        self.y_scaling = y_scaling
 
     @property
     def low(self) -> float:
@@ -213,42 +336,20 @@ class Scorer(Generic[ArrayLikeT]):
         self._worst = value
 
     @property
-    def pre_scaling(
-        self,
-    ) -> (
-        Literal["log"]
-        | Callable[
-            [ArrayLikeT | NDArray[Any] | Number], ArrayLikeT | NDArray[Any] | Number
-        ]
-        | str
-        | None
-    ):
+    def y_scaling(self) -> ScalingOptions | None:
         """
         The pre-scaling function of the scorer.
         """
         return self._pre_scaling
 
-    @pre_scaling.setter
-    def pre_scaling(
-        self,
-        value: (
-            Literal["log"]
-            | Callable[
-                [ArrayLikeT | NDArray[Any] | Number],
-                ArrayLikeT | NDArray[Any] | Number,
-            ]
-            | str
-            | None
-        ),
-    ) -> None:
+    @y_scaling.setter
+    def y_scaling(self, value: ScalingOptions | None) -> None:
         """
         Set the pre-scaling function of the scorer.
         """
-        if value is None or value in ("log",) or callable(value):
-            self._pre_scaling = value
-            return
-
-        raise ValueError("Invalid pre_scaling")
+        if not is_scaler(value):
+            raise ValueError("Invalid y_scaling value.")
+        self._pre_scaling: ScalingOptions | None = value
 
     def __call__(
         self,
@@ -275,15 +376,10 @@ class Scorer(Generic[ArrayLikeT]):
         """
         with np.errstate(**config.np_errstate):
             try:
-                if self.pre_scaling:
-                    if self.pre_scaling == "log":
-                        y_true = np.log(np.asarray(y_true))
-                        y_pred = np.log(np.asarray(y_pred))
-                    elif callable(self.pre_scaling):
-                        y_true = self.pre_scaling(y_true)
-                        y_pred = self.pre_scaling(y_pred)
-                    else:
-                        raise ValueError("Invalid pre_scaling value.")
+                scaler = get_scaler(self.y_scaling, None)
+                if scaler:
+                    y_true = scaler(np.asarray(y_true))
+                    y_pred = scaler(np.asarray(y_pred))
                 score = self.score_func(y_true, y_pred, sample_weight=sample_weight)
             except:
                 score = float("nan")
@@ -315,7 +411,7 @@ class Scorer(Generic[ArrayLikeT]):
         kwargs.setdefault("high", self.high)
         kwargs.setdefault("worst", self.worst)
         kwargs.setdefault("greater_is_better", self.greater_is_better)
-        kwargs.setdefault("pre_scaling", self.pre_scaling)
+        kwargs.setdefault("y_scaling", self.y_scaling)
 
         return self.__class__(**kwargs)
 
@@ -327,17 +423,17 @@ class Scorer(Generic[ArrayLikeT]):
             greater_better = f"greater_is_better={self.greater_is_better}, "
         else:
             greater_better = ""
-        if isinstance(self.pre_scaling, str):
-            pre_scaling = f"pre_scaling={self.pre_scaling!r}"
-        elif callable(self.pre_scaling):
-            pre_scaling = f"pre_scaling={self.pre_scaling.__qualname__}"
+        if isinstance(self.y_scaling, str):
+            y_scaling = f"y_scaling={self.y_scaling!r}"
+        elif callable(self.y_scaling):
+            y_scaling = f"y_scaling={self.y_scaling.__qualname__}"
         else:
-            pre_scaling = ""
+            y_scaling = ""
 
         return (
             f"{self.__class__.__name__}(<{self.score_func.__qualname__}>, "
             f"low={self.low}, high={self.high}, worst={self.worst}, ..., "
-            f"{greater_better}{pre_scaling})"
+            f"{greater_better}{y_scaling})"
         )
 
     def __str__(self) -> str:
@@ -364,15 +460,13 @@ r2_scorer = Scorer(
 )
 
 # use log scaling
-log_mean_absolute_error_scorer = mean_absolute_error_scorer.new(pre_scaling="log")
+log_mean_absolute_error_scorer = mean_absolute_error_scorer.new(y_scaling="log")
 log_mean_absolute_percentage_error_scorer = mean_absolute_percentage_error_scorer.new(
-    pre_scaling="log"
+    y_scaling="log"
 )
-log_mean_squared_error_scorer = mean_squared_error_scorer.new(pre_scaling="log")
-log_root_mean_squared_error_scorer = root_mean_squared_error_scorer.new(
-    pre_scaling="log"
-)
-log_r2_scorer = r2_scorer.new(pre_scaling="log")
+log_mean_squared_error_scorer = mean_squared_error_scorer.new(y_scaling="log")
+log_root_mean_squared_error_scorer = root_mean_squared_error_scorer.new(y_scaling="log")
+log_r2_scorer = r2_scorer.new(y_scaling="log")
 
 # all keys should be in lowercase
 scorers: dict[ScoringOptions | str, Scorer] = {
