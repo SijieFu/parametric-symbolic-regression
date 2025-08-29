@@ -469,19 +469,19 @@ class Scorer(Generic[ArrayLikeT]):
         Return a string representation of the scorer.
         """
         if not self.greater_is_better:
-            greater_better = f"greater_is_better={self.greater_is_better}, "
+            greater_better = f", greater_is_better={self.greater_is_better}"
         else:
             greater_better = ""
         if isinstance(self.y_scaling, str):
-            y_scaling = f"y_scaling={self.y_scaling!r}"
+            y_scaling = f", y_scaling={self.y_scaling!r}"
         elif callable(self.y_scaling):
-            y_scaling = f"y_scaling={self.y_scaling.__qualname__}"
+            y_scaling = f", y_scaling={self.y_scaling.__qualname__}"
         else:
             y_scaling = ""
 
         return (
             f"{self.__class__.__name__}(<{self.score_func.__qualname__}>, "
-            f"low={self.low}, high={self.high}, worst={self.worst}, ..., "
+            f"low={self.low}, high={self.high}, worst={self.worst}, ..."
             f"{greater_better}{y_scaling})"
         )
 
@@ -706,10 +706,7 @@ def digest_batch_scores(
     if not np.any(finite_mask):
         return float("-inf")
 
-    all_scores[~finite_mask] = (
-        1.5 * np.min(all_scores[finite_mask]) - np.max(all_scores[finite_mask]) / 2
-    )
-
+    all_scores[~finite_mask] = -np.inf
     with np.errstate(**config.np_errstate):
         if len(all_scores) == 1:
             return float(all_scores[0])
