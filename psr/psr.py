@@ -377,41 +377,41 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
 
     Parameters
     ----------
-    expression_builder: ExpressionBuilder | None, default=None
+    expression_builder : ExpressionBuilder | None, default=None
         The expression builder to use for generating candidate expressions.
 
         See :class:`ExpressionBuilder` for more details.
-    n_gen: int, default=10
+    n_gen : int, default=10
         The number of generations to run the evolutionary algorithm.
     n_per_gen: int, default=200
         The number of individuals (population size) to generate and evaluate per generation.
-    n_elite: int, default=10
+    n_elite : int, default=10
         The number of elite individuals to keep for the next generation. The top elites with the
         best performances are directly kept without going through weighted selection.
-    n_survivor: int, default=20
+    n_survivor : int, default=20
         The number of individuals to keep for the next generation. After keeping the top elites, the
         rest of the population is ranked and randomly selected, weighted on their performances.
-    propagate_seeds: bool, default=True
+    propagate_seeds : bool, default=True
         Whether to propagate the initial seed individuals across generations. The `seeds` are user
         generated expressions from their domain expertise to help guide the search process.
 
         If propagate, the seed expressions will be preserved and used in subsequent generations.
         Otherwise, they are only evaluated and selected on the initial generation, and may get
         washed out if their performance is not competitive.
-    minimize_scoring: ScoringOptions | str | Scorer, default="rmse"
+    minimize_scoring : ScoringOptions | str | Scorer, default="rmse"
         The scoring method to use for minimizing the objective function.
 
         See :func:`psr.expression.Expression.fit`.
-    minimize_options: ScipyMinimizeOptions | None, default=None
+    minimize_options : ScipyMinimizeOptions | None, default=None
         Options to pass to the scipy minimize function.
 
         See :func:`psr.expression.Expression.fit`.
-    scoring: ScoringOptions | str | Scorer, default="rmse"
+    scoring : ScoringOptions | str | Scorer, default="rmse"
         The scoring method to use for evaluating the predicted values and the true values per batch
         data.
 
         See :func:`psr.expression.Expression.fit_score`.
-    batch_scoring: BatchScoringOptions | str, default="median"
+    batch_scoring : BatchScoringOptions | str, default="median"
         The batch scoring method to use for digesting (e.g., averaging) the scores across multiple
         batches of data.
 
@@ -419,7 +419,14 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         data and produces the raw scores.
 
         See :func:`psr.expression.Expression.batch_fit_score`.
-    filter_func: Callable[[Expression], bool] | int | None, default=None
+    filter_duplicates : bool, default=True
+        Whether to filter out offspring expressions that are duplicates of their parents. This can
+        accelerate the search process by reducing the number of similar expressions and allow the
+        search to explore more diverse solutions.
+
+        Note: Duplicates within the same generation/population are filtered out by default to speed
+        up evaluation.
+    filter_func : Callable[[Expression], bool] | int | None, default=None
         A function to filter out undesirable expressions. Either:
 
         - A callable function that takes an expression as input and returns a boolean value.
@@ -427,7 +434,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             instances allowed in the expression (inclusive).
         - No filtering (i.e., keep all expressions).
 
-    penalty_func: Callable[[Expression], float] | float, default=1e-3
+    penalty_func : Callable[[Expression], float] | float, default=1e-3
         A function to compute a penalty for complex expressions. The penalty is applied to the raw
         scores to compute the fitness scores. Penalties must be positive.
 
@@ -440,12 +447,12 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         positive.
 
         You should consider `scoring` and `batch_scoring` when designing your `penalty_func`.
-    ranking_method: RankingOptions, default="softmax"
+    ranking_method : RankingOptions, default="softmax"
         The method to use for ranking individuals and converting their scores to weights for the
         random selection (survival of the fittest).
 
         See more details in :func:`~psr.utils.scores_to_weights`.
-    sort_with: Literal["raw", "fitness"] = "fitness"
+    sort_with : Literal["raw", "fitness"] = "fitness"
         The method to use for sorting individuals. Can be either "raw" for raw scores or "fitness"
         for fitness scores (penalized raw scores).
 
@@ -454,12 +461,12 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         which always uses fitness scores.
     n_gen_no_change : int | None, default=None
         The number of generations to wait for improvement before stopping the search.
-    warm_start: bool, default=False
+    warm_start : bool, default=False
         Whether to warm start the optimization process. When enabled, the search process will resume
         from the last fully-evaluated generation. Otherwise, the fitting starts from scratch.
-    n_jobs: int | None, default=1
+    n_jobs : int | None, default=1
         The number of jobs to run in parallel.
-    random_state: RngGeneratorSeed | None, default=None
+    random_state : RngGeneratorSeed | None, default=None
         The random seed to use for reproducibility.
     verbose: int, default=0
         The verbosity level of the output. This controls the number of individual performances
@@ -507,6 +514,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         minimize_options: ScipyMinimizeOptions | None = None,
         scoring: ScoringOptions | str | Scorer = "rmse",
         batch_scoring: BatchScoringOptions | str = "median",
+        filter_duplicates: bool = True,
         filter_func: Callable[[Expression[ArrayLikeT]], bool] | int | None = 4,
         penalty_func: Callable[[Expression[ArrayLikeT]], float] | float = 1e-3,
         ranking_method: RankingOptions = "softmax",
@@ -522,42 +530,42 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
 
         Parameters
         ----------
-        expression_builder: ExpressionBuilder | None, default=None
+        expression_builder : ExpressionBuilder | None, default=None
             The expression builder to use for generating candidate expressions.
 
             See :class:`ExpressionBuilder` for more details.
-        n_gen: int, default=10
+        n_gen : int, default=10
             The number of generations to run the evolutionary algorithm.
-        n_per_gen: int, default=200
+        n_per_gen : int, default=200
             The number of individuals (population size) to generate and evaluate per generation.
-        n_elite: int, default=10
+        n_elite : int, default=10
             The number of elite individuals to keep for the next generation. The top elites with the
             best performances are directly kept without going through weighted selection.
-        n_survivor: int, default=20
+        n_survivor : int, default=20
             The number of individuals to keep for the next generation. After keeping the top elites,
             the rest of the population is ranked and randomly selected, weighted on their
             performances.
-        propagate_seeds: bool, default=True
+        propagate_seeds : bool, default=True
             Whether to propagate the initial seed individuals across generations. The `seeds` are
             user generated expressions from their domain expertise to help guide the search process.
 
             If propagate, the seed expressions will be preserved and used in subsequent generations.
             Otherwise, they are only evaluated and selected on the initial generation, and may get
             washed out if their performance is not competitive.
-        minimize_scoring: ScoringOptions | str | Scorer, default="rmse"
+        minimize_scoring : ScoringOptions | str | Scorer, default="rmse"
             The scoring method to use for minimizing the objective function.
 
             See :func:`psr.expression.Expression.fit`.
-        minimize_options: ScipyMinimizeOptions | None, default=None
+        minimize_options : ScipyMinimizeOptions | None, default=None
             Options to pass to the scipy minimize function.
 
             See :func:`psr.expression.Expression.fit`.
-        scoring: ScoringOptions | str | Scorer, default="rmse"
+        scoring : ScoringOptions | str | Scorer, default="rmse"
             The scoring method to use for evaluating the predicted values and the true values per
             batch data.
 
             See :func:`psr.expression.Expression.fit_score`.
-        batch_scoring: BatchScoringOptions | str, default="median"
+        batch_scoring : BatchScoringOptions | str, default="median"
             The batch scoring method to use for digesting (e.g., averaging) the scores across
             multiple batches of data.
 
@@ -565,7 +573,14 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             the data and produces the raw scores.
 
             See :func:`psr.expression.Expression.batch_fit_score`.
-        filter_func: Callable[[Expression], bool] | int | None, default=None
+        filter_duplicates : bool, default=True
+            Whether to filter out offspring expressions that are duplicates of their parents. This
+            can accelerate the search process by reducing the number of similar expressions and
+            allow the search to explore more diverse solutions.
+
+            Note: Duplicates within the same generation/population are filtered out by default to
+            speed up evaluation.
+        filter_func : Callable[[Expression], bool] | int | None, default=None
             A function to filter out undesirable expressions. Either:
 
             - A callable function that takes an expression as input and returns a boolean value.
@@ -573,7 +588,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
               instances allowed in the expression (inclusive).
             - No filtering (i.e., keep all expressions).
 
-        penalty_func: Callable[[Expression], float] | float, default=1e-3
+        penalty_func : Callable[[Expression], float] | float, default=1e-3
             A function to compute a penalty for complex expressions. The penalty is applied to the
             raw scores to compute the fitness scores. Penalties must be positive.
 
@@ -653,6 +668,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
 
         self.propagate_seeds = propagate_seeds
 
+        self.filter_duplicates = filter_duplicates
         self.filter_func = filter_func
         self.penalty_func = penalty_func
         if ranking_method not in RankingOptions.__args__:
@@ -923,10 +939,17 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
 
         unique_trackers: list[ExpressionTracker[ArrayLikeT]] = []
         _set: set[str] = set()
-        if cgen > 1 and self.propagate_seeds:
-            _seeds: list[ExpressionTracker[ArrayLikeT]] = self._trackers.get(0, [])
-            for seed in _seeds:
-                _set.add(seed.to_expression().format())
+        _gens: set[int]
+        if self.filter_duplicates:
+            _gens = set(range(cgen))
+        elif self.propagate_seeds:
+            _gens = {0}
+        else:
+            _gens = set()
+        for _gen in _gens:
+            _ts: list[ExpressionTracker[ArrayLikeT]] = self._trackers.get(_gen, [])
+            for _t in _ts:
+                _set.add(_t.to_expression().format())
         for tracker in trackers:
             _tracker_str = tracker.to_expression().format()
             if _tracker_str in _set:
