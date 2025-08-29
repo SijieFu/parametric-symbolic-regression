@@ -922,17 +922,17 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
             trackers = [t for t in trackers if filter_func(t.to_expression())]
 
         unique_trackers: list[ExpressionTracker[ArrayLikeT]] = []
-        _set: set[tuple[str | int | float, ...]] = set()
+        _set: set[str] = set()
         if cgen > 1 and self.propagate_seeds:
             _seeds: list[ExpressionTracker[ArrayLikeT]] = self._trackers.get(0, [])
             for seed in _seeds:
-                _set.add(tuple(seed.to_expression().export_list(simple=True)))
+                _set.add(seed.to_expression().format())
         for tracker in trackers:
-            tuple_repr = tuple(tracker.to_expression().export_list(simple=True))
-            if tuple_repr in _set:
+            _tracker_str = tracker.to_expression().format()
+            if _tracker_str in _set:
                 continue
             unique_trackers.append(tracker)
-            _set.add(tuple_repr)
+            _set.add(_tracker_str)
 
         if len(unique_trackers) == 0:
             warnings.warn(f"Evolution for generation {cgen} resulted in 0 individuals.")
