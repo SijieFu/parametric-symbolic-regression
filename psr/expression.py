@@ -622,18 +622,19 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
 
     def formulate_minimize(
         self,
-        minimize_scoring: Literal["mae", "mse", "rmse", "r2"] | str | Scorer = "rmse",
+        minimize_scoring: ScoringOptions | str | Scorer = "rmse",
     ) -> ScipyMinimizeFunction[ArrayLikeT]:
         """
-        Formulates the expression into a callable function for minimization. The callable will have
-        the signature: `evaluate(*args_dc, X, y, sample_weight)` where `*args_dc` are the delayed
-        constants, and `X`, `y`, and `sample_weight` are the input data, target values, and sample
-        weights, respectively. The returned callable function works with `scipy.optimize.minimize`
-        for finding the optimal values for the delayed constants.
+        Formulates the expression into a callable function for minimization.
+
+        The callable will have the signature: `evaluate_minimize(*args_dc, X, y, sample_weight)`,
+        where `*args_dc` are the delayed constants, and `X`, `y`, and `sample_weight` are the input
+        data, target values, and sample weights, respectively. The returned callable function works
+        with `scipy.optimize.minimize` for finding the optimal values for the delayed constants.
 
         Parameters
         ----------
-        minimize_scoring : Literal["mae", "mse", "rmse", "r2"] | str | Scorer, default="rmse"
+        minimize_scoring : Literal["mae", "mse", "rmse", "r2", ...] | str | Scorer, default="rmse"
             The scoring method to use for evaluating the fit. Can be a string or a custom Scorer
             object. If a string is provided, it should be one of the supported methods:
 
@@ -685,6 +686,34 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         return evaluate_minimize
 
     def formulate_curve_fit(self, y_scaling: Optional[ScalingOptions] = "log"):
+        """
+        Formulates the expression into a callable function for curve fitting, similarly to
+        :func:`formulate` but with additional scaling the output.
+
+        The callable will have the signature: `evaluate_curve_fit(X, *args_dc)` where `*args_dc` are
+        the delayed constants, and `X` is the input data. The returned callable function works with
+        `scipy.optimize.curve_fit` for finding the optimal values for the delayed constants.
+
+        Parameters
+        ----------
+        y_scaling : Optional[ScalingOptions]
+            The scaling options for the output `y` values. For example, if `log`, then the log of
+            the original output is returned, instead of the original values evaluated through the
+            :class:`Expression`.
+
+            This is mostly designed for when the target values span across multiple magnitudes and
+            the least square error used by :func:`scipy.optimize.curve_fit` might ignore the errors
+            on smaller-scale values.
+
+            **Performance warning**: Scaling the output may affect the fitting process. Using a
+            `log` scaling to transform the values may yield NaN values and thus affect fitting.
+
+        Returns
+        -------
+        Callable[[ArrayLikeT, *tuple[Number, ...]], NDArray[np.float64]]
+            A callable function that takes the input data `X` and the delayed constants as arguments,
+            and returns the predicted `y` values.
+        """
         y_scaler = get_scaler(y_scaling, None)
 
         num_dc = len(tuple(self.iter(DelayedConstant)))
