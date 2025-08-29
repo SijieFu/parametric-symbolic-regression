@@ -163,8 +163,9 @@ ExpressionHow: TypeAlias = (
 )
 
 # scoring options
-ScalingOptions: TypeAlias = Literal["log", "square"]
-scaling_options: tuple[ScalingOptions, ...] = ("log", "square")
+OptimizeOptions: TypeAlias = Literal["curve_fit", "minimize"]
+ScalingOptions: TypeAlias = Literal["log", "plog", "square"]
+scaling_options: tuple[ScalingOptions, ...] = ("log", "plog", "square")
 ScalingCallable: TypeAlias = Callable[
     [ArrayLike | Sequence[Number] | Number], NDArray[Any]
 ]

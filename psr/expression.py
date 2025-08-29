@@ -29,7 +29,7 @@ import warnings
 from matplotlib.axes import Axes
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import curve_fit, minimize, OptimizeResult
+from scipy.optimize import OptimizeResult, OptimizeWarning, curve_fit, minimize
 
 from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
 from .base.base import WeakInstanceRegistry
@@ -52,6 +52,7 @@ from .typing import (
     ExpressionInitOptions,
     ExpressionMutaOptions,
     Number,
+    OptimizeOptions,
     RngGeneratorSeed,
     ScalingOptions,
     ScipyCurveFitFunction,
@@ -960,6 +961,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The scaling method to apply to the target values (y) before fitting. If None, no scaling
             will be applied.
 
+            **Performance warning**: currently, the `log` and `plog` options may lead to higher
+            fail rate for fitting. If you need to scale `y` values, consider passing scaled `y` to
+            `fit` manually, instead.
+
             This can be useful when `y` spans across multiple magnitudes and the least square error
             will be dominated by large values. For example, you can use a `log` scale of the values
             to calculate the error in a more balanced way.
@@ -1024,7 +1029,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             curve_fit_kwargs.update(curve_fit_kwargs.pop("options", {}))
         curve_fit_kwargs.setdefault("sigma", sigma)
         curve_fit_kwargs.setdefault("absolute_sigma", False)
-        curve_fit_kwargs.setdefault("maxfev", 2000 * (len(self.delayed_constants) + 1))
+        curve_fit_kwargs.setdefault("maxfev", 20000)
 
         try:
             dcs = self.delayed_constants
@@ -1039,6 +1044,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             )
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", category=RuntimeWarning)
+                warnings.simplefilter("ignore", category=OptimizeWarning)
                 scaler = get_scaler(curve_fit_y_scaling, None)
                 if scaler:
                     y_ = scaler(np.asarray(y))
@@ -1071,7 +1077,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: ArrayLikeT,
         *,
         sample_weight: Optional[ArrayLikeT] = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1088,7 +1094,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: ArrayLikeT,
         *,
         sample_weight: Optional[ArrayLikeT] = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1105,7 +1111,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: ArrayLikeT,
         *,
         sample_weight: Optional[ArrayLikeT] = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1122,7 +1128,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: ArrayLikeT,
         sample_weight: Optional[ArrayLikeT] = None,
         *,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1149,7 +1155,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             - For `optimize_with="minimize"`, the sample weights will be applied to calculate a
               weighted loss.
 
-        optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+        optimize_with : OptimizeOptions, default="curve_fit" (keyword-only)
             The optimization method to use for fitting the model.
 
             - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
@@ -1170,6 +1176,10 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         curve_fit_y_scaling: ScalingOptions, optional
             The scaling method to apply to the target values (y) before fitting. If None, no scaling
             will be applied.
+
+            **Performance warning**: currently, the `log` and `plog` options may lead to higher
+            fail rate for fitting. If you need to scale `y` values, consider passing scaled `y` to
+            `fit` manually, instead.
 
             This can be useful when `y` spans across multiple magnitudes and the least square error
             will be dominated by large values. For example, you can use a `log` scale of the values
@@ -1314,7 +1324,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None,
-        optimize_with: Literal["curve_fit", "minimize"],
+        optimize_with: OptimizeOptions,
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]],
         curve_fit_y_scaling: Optional[ScalingOptions],
         curve_fit_options: Optional[ScipyCurveFitOptions],
@@ -1331,7 +1341,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1349,7 +1359,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1366,7 +1376,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1387,7 +1397,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1415,7 +1425,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The target values (1D).
         sample_weight : ArrayLikeT | None, default=None
             The weights for each sample in the fitting process. Should be 1-dimensional if provided.
-        optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+        optimize_with : OptimizeOptions, default="curve_fit" (keyword-only)
             The optimization method to use for fitting the model.
 
             - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
@@ -1508,7 +1518,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1526,7 +1536,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1544,7 +1554,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1570,7 +1580,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The target values, a 2D array or a list of 1D arrays.
         sample_weight : ArrayLikeT | None, default=None
             The sample weights. Should match the shape of y; a 2D array or a list of 1D arrays/None.
-        optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+        optimize_with : OptimizeOptions, default="curve_fit" (keyword-only)
             The optimization method to use for fitting the model.
 
             - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
@@ -1687,7 +1697,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         X: ArrayLikeT,
         y: ArrayLikeT,
         sample_weight: ArrayLikeT | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1712,7 +1722,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The target values (1D)
         sample_weight : ArrayLikeT | None, default=None
             The weights for each sample in the fitting process. Should be 1-dimensional if provided.
-        optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+        optimize_with : OptimizeOptions, default="curve_fit" (keyword-only)
             The optimization method to use for fitting the model.
 
             - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
@@ -1798,7 +1808,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1818,7 +1828,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1838,7 +1848,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1858,7 +1868,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
         y: Sequence[ArrayLikeT],
         *,
         sample_weight: Sequence[ArrayLikeT | None] | None = None,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -1883,7 +1893,7 @@ class Expression(Tree[FuncUnit[ArrayLikeT]], Generic[ArrayLikeT]):
             The target values, a 2D array or a list of 1D arrays.
         sample_weight : ArrayLikeT | None, default=None
             The sample weights. Should match the shape of y; a 2D array or a list of 1D arrays/None.
-        optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+        optimize_with : OptimizeOptions, default="curve_fit" (keyword-only)
             The optimization method to use for fitting the model.
 
             - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.

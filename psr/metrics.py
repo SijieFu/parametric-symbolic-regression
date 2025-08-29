@@ -10,6 +10,7 @@ from typing import (
     Literal,
     Protocol,
     Self,
+    Sequence,
     TypeGuard,
     final,
     overload,
@@ -53,6 +54,50 @@ class _Missing:
 _missing: Final[_Missing] = _Missing()
 
 
+def _protected_log(
+    value: ArrayLike | Sequence[Number] | Number, eps: float = 1e-10
+) -> NDArray[np.float64]:
+    """
+    Compute the protected logarithm of the input array or number.
+
+    Parameters
+    ----------
+    value : ArrayLike | Number
+        The input array or number.
+    eps : float, optional
+        A small value to avoid log(0) errors. Default is 1e-10.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The protected logarithm of the input.
+    """
+    value = np.asarray(value, dtype=np.float64)
+    return np.log10(np.maximum(np.abs(value), eps))
+
+
+def _reverse_protected_log(
+    value: ArrayLike | Sequence[Number] | Number, eps: float = 1e-10
+) -> NDArray[np.float64]:
+    """
+    Compute the reverse protected logarithm of the input array or number.
+
+    Parameters
+    ----------
+    value : ArrayLike | Number
+        The input array or number.
+    eps : float, optional
+        A small value to avoid log(0) errors. Default is 1e-10.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The reverse protected logarithm of the input.
+    """
+    value = np.asarray(value, dtype=np.float64)
+    return np.maximum(np.power(10, value), eps)
+
+
 def is_scaler(scaling: Any, /) -> TypeGuard[ScalingOptions | None]:
     """
     Check if a scaling option is a valid scaler (scaling function).
@@ -94,7 +139,7 @@ def get_scaler(
 
     Parameters
     ----------
-    scaling : Literal["log", "square"] | None
+    scaling : Literal["log", "plog", "square"] | None
         The scaling option to use. If None, no scaling will be applied.
 
     Returns
@@ -113,6 +158,8 @@ def get_scaler(
         match scaling:
             case "log":
                 return np.log10  # type: ignore
+            case "plog":
+                return _protected_log
             case "square":
                 return np.square  # type: ignore
             case _:
@@ -132,7 +179,7 @@ def get_inverse_scaler(
 
     Parameters
     ----------
-    scaling : Literal["log", "square"] | None
+    scaling : Literal["log", "plog", "square"] | None
         The scaling option to use. If None, no scaling will be applied.
 
     Returns
@@ -151,6 +198,8 @@ def get_inverse_scaler(
         match scaling:
             case "log":
                 return partial(np.power, 10)
+            case "plog":
+                return _reverse_protected_log
             case "square":
                 return np.sqrt  # type: ignore
             case _:

@@ -36,6 +36,7 @@ from .typing import (
     BatchScoringOptions,
     NestedSequence,
     Number,
+    OptimizeOptions,
     RankingOptions,
     RngGeneratorSeed,
     ScalingOptions,
@@ -67,7 +68,7 @@ def _batch_evaluate_per_expression(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None = None,
-    optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+    optimize_with: OptimizeOptions = "curve_fit",
     func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
     curve_fit_y_scaling: Optional[ScalingOptions] = None,
     curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -86,7 +87,7 @@ def _batch_evaluate_per_expression(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None,
-    optimize_with: Literal["curve_fit", "minimize"],
+    optimize_with: OptimizeOptions,
     func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]],
     curve_fit_y_scaling: Optional[ScalingOptions],
     curve_fit_options: Optional[ScipyCurveFitOptions],
@@ -105,7 +106,7 @@ def _batch_evaluate_per_expression(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None = None,
-    optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+    optimize_with: OptimizeOptions = "curve_fit",
     func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
     curve_fit_y_scaling: Optional[ScalingOptions] = None,
     curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -125,7 +126,7 @@ def _batch_evaluate_per_expression(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None = None,
-    optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+    optimize_with: OptimizeOptions = "curve_fit",
     func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
     curve_fit_y_scaling: Optional[ScalingOptions] = None,
     curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -145,7 +146,7 @@ def _batch_evaluate_per_expression(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None = None,
-    optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+    optimize_with: OptimizeOptions = "curve_fit",
     func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
     curve_fit_y_scaling: Optional[ScalingOptions] = None,
     curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -174,7 +175,7 @@ def _batch_evaluate_per_expression(
         The target values, a 2D array or a list of 1D arrays.
     sample_weight : ArrayLikeT | None, default=None
         The sample weights. Should match the shape of y; a 2D array or a list of 1D arrays/None.
-    optimize_with : Literal["curve_fit", "minimize"], default="curve_fit" (keyword-only)
+    optimize_with : OptimizeOptions, default="curve_fit" (keyword-only)
         The optimization method to use for fitting the model.
 
         - `curve_fit` uses :func:`scipy.optimize.curve_fit` for a more robust fitting process.
@@ -255,7 +256,7 @@ def _batch_evaluate(
     X: Sequence[ArrayLikeT],
     y: Sequence[ArrayLikeT],
     sample_weight: Sequence[ArrayLikeT | None] | None = None,
-    optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+    optimize_with: OptimizeOptions = "curve_fit",
     func_curve_fit: Optional[ScipyCurveFitFunction[ArrayLikeT]] = None,
     curve_fit_y_scaling: Optional[ScalingOptions] = None,
     curve_fit_options: Optional[ScipyCurveFitOptions] = None,
@@ -499,7 +500,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
         n_elite: int = 10,
         n_survivor: int = 20,
         propagate_seeds: bool = True,
-        optimize_with: Literal["curve_fit", "minimize"] = "curve_fit",
+        optimize_with: OptimizeOptions = "curve_fit",
         curve_fit_y_scaling: Optional[ScalingOptions] = None,
         curve_fit_options: Optional[ScipyCurveFitOptions] = None,
         minimize_scoring: ScoringOptions | str | Scorer = "rmse",
@@ -631,7 +632,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
 
         if optimize_with not in ("curve_fit", "minimize"):
             raise ValueError(f"Invalid optimize_with: {optimize_with!r}")
-        self.optimize_with: Literal["curve_fit", "minimize"] = optimize_with
+        self.optimize_with: OptimizeOptions = optimize_with
 
         if not is_scaler(curve_fit_y_scaling):
             raise ValueError(f"Invalid curve_fit_y_scaling: {curve_fit_y_scaling!r}")
