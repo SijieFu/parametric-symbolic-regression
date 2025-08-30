@@ -629,8 +629,7 @@ class ParametricSR(RegressorMixin, BaseEstimator, Generic[ArrayLikeT]):
 
         params: dict[str, Any] = {}
         self.expression_builder = expression_builder
-        if expression_builder is None:
-            params["expression_builder"] = None
+        params["expression_builder"] = expression_builder
         self._expression_builder: ExpressionBuilder[ArrayLikeT]
 
         if n_gen < 0 or n_per_gen < 0 or n_elite < 0:
