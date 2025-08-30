@@ -3305,7 +3305,8 @@ class DelayedConstant(
             num = re.match(f"^{prefix}([1-9]\\d*|)$", key)
             if not num:
                 continue
-            return cls()  # DelayedConstant is always unique
+            # DelayedConstant is always unique
+            return subcls()
         return None
 
     def __repr__(self) -> str:
