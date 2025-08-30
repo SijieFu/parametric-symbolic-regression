@@ -60,14 +60,14 @@ def test_expression_basics():
 def test_expression_import_export():
 
     # create "(X2 + 1) + C1"
-    lst = ["add", "add", "X2", 1, "C1"]
+    lst = ["add", "add", "X2", 1, "C_s1"]
     expression_1 = Expression.import_list(lst.copy())
     assert isinstance(
         expression_1, Expression
     ), "Import should return an Expression object"
 
     # check if the imported expression is correct
-    answer = 3.14159
+    answer = 3.14159  # should be within (-5, 5)
     X = np.random.random((10, 2))
     y = X[:, 1] + answer + 1
     assert np.allclose(

@@ -29,6 +29,7 @@ from .collection import PSRCollection
 from .config import Config, config
 from .expression import Expression, ExpressionBuilder, ExpressionTracker
 from .func_unit import DelayedConstantReal, DelayedConstantPos, DelayedConstantNeg
+from .func_unit import DelayedConstantMini, DelayedConstantSmall
 from .func_unit import (
     get_operations,
     get_variables,
@@ -55,6 +56,8 @@ __all__ = [
     "DelayedConstantReal",
     "DelayedConstantPos",
     "DelayedConstantNeg",
+    "DelayedConstantMini",
+    "DelayedConstantSmall",
     "get_operations",
     "get_variables",
     "get_constants",

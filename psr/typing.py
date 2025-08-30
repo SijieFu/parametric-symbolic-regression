@@ -70,7 +70,7 @@ OperationOptions: TypeAlias = Literal[
 ]
 
 
-DelayedConstantOptions: TypeAlias = Literal["C", "C_p", "C_n"] | str
+DelayedConstantOptions: TypeAlias = Literal["C", "C_p", "C_n", "C_s", "C_m"] | str
 SequenceOfDelayedConstantOptions: TypeAlias = (
     list[DelayedConstantOptions]
     | tuple[DelayedConstantOptions, ...]

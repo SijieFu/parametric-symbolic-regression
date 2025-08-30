@@ -726,6 +726,38 @@ alias for :class:`psr.base.func_unit.DelayedConstant` (initial_guess=0., bounds=
 """
 
 
+# method 1: explicit subclass creation with subclassing parameters
+class DelayedConstantSmall(
+    DelayedConstant[NDArray[Any]],
+    prefix="C_s",
+    initial_guess=1.0,
+    bounds=(-5.0, 5.0),
+    weight=1.0,
+    cost=2.0,
+):
+    """
+    :class:`DelayedConstant` with small initial guess and bounds (-5.0, 5.0).
+    """
+
+    pass
+
+
+# method 1: explicit subclass creation with subclassing parameters
+class DelayedConstantMini(
+    DelayedConstant[NDArray[Any]],
+    prefix="C_m",
+    initial_guess=0.2,
+    bounds=(-1.0, 1.0),
+    weight=1.0,
+    cost=2.0,
+):
+    """
+    :class:`DelayedConstant` with small initial guess (0.2) and bounds (-1.0, 1.0).
+    """
+
+    pass
+
+
 @overload
 def get_delayed_constants(
     prefixes: DelayedConstantOptions,
@@ -755,6 +787,8 @@ def get_delayed_constants(
     - `C`: :class:`psr.func_unit.DelayedConstant` (initial_guess=0., bounds=(None, None))
     - `C_p`: :class:`psr.func_unit.DelayedConstantPos` (initial_guess=1., bounds=(0., None))
     - `C_n`: :class:`psr.func_unit.DelayedConstantNeg` (initial_guess=-1., bounds=(None, 0.))
+    - `C_s`: :class:`psr.func_unit.DelayedConstantSmall` (initial_guess=1., bounds=(-5., 5.))
+    - `C_m`: :class:`psr.func_unit.DelayedConstantMini` (initial_guess=0.2, bounds=(-1.0, 1.0))
 
     If custom weights are specified, they will be used to alter **existing delayed constants** in
     place.
