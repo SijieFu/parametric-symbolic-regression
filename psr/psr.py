@@ -28,7 +28,8 @@ from sklearn.exceptions import NotFittedError
 
 from .base.func_unit import Constant, DelayedConstant, FuncUnit, Operation, Variable
 from .config import config
-from .expression import Expression, ExpressionBuilder, ExpressionTracker
+from .expression import Expression
+from .expression_builder import ExpressionBuilder, ExpressionTracker
 from .logging import logger
 from .metrics import Scorer, get_scorer, is_batch_scorer, is_scaler, is_scorer
 from .typing import (

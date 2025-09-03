@@ -4,9 +4,7 @@ import warnings
 import numpy as np
 from numpy.typing import NDArray
 
-from psr import Expression
-from psr.config import config
-from psr.expression import ExpressionBuilder, ExpressionTracker
+from psr import Expression, ExpressionBuilder, config
 
 from tests.test_utils import Add, Sub, Mul, X1, X2, C1, One
 

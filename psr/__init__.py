@@ -27,7 +27,8 @@ __version__ = "0.1.0"
 from .base import Tree, FuncUnit, Operation, Variable, Constant, DelayedConstant
 from .collection import PSRCollection
 from .config import Config, config
-from .expression import Expression, ExpressionBuilder, ExpressionTracker
+from .expression import Expression
+from .expression_builder import ExpressionBuilder, ExpressionTracker
 from .func_unit import DelayedConstantReal, DelayedConstantPos, DelayedConstantNeg
 from .func_unit import DelayedConstantMini, DelayedConstantSmall
 from .func_unit import (
