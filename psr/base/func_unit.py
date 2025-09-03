@@ -1089,6 +1089,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         no_warning: bool = False,
         weight: int | float = 1.0,
         cost: int | float = 1.0,
+        *args: Any,
     ) -> Self:
         """
         Singleton mode implementation for operations with the same name.
@@ -1132,6 +1133,7 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         no_warning: bool = False,
         weight: int | float = 1.0,
         cost: int | float = 1.0,
+        *args: Any,
     ) -> None:
         """
         Initialize the operation with a callable that defines the operation's behavior. Note that
@@ -1188,6 +1190,9 @@ class Operation(SingletonFuncUnit[ArrayLikeT, str], Generic[ArrayLikeT]):
         cost : int | float, default=1.0
             The cost/complexity of the operation. This is used to penalize more complex operations
             during the genetic programming process. Should be a positive value.
+        *args : Any, **not used**
+            Additional positional arguments to pass to the constructor. This is added for better
+            serialization/deserialization support between different package versions.
 
         Raises
         ------
@@ -1639,6 +1644,7 @@ class Variable(
         no_warning: bool = False,
         weight: int | float = 1.0,
         cost: int | float = 1.0,
+        *args: Any,
     ) -> Self:
         """
         Singleton mode implementation for variables with the same index
@@ -1679,6 +1685,7 @@ class Variable(
         no_warning: bool = False,
         weight: int | float = 1.0,
         cost: int | float = 1.0,
+        *args: Any,
     ) -> None:
         """
         Initialize the variable with its index.
@@ -1721,6 +1728,9 @@ class Variable(
         cost : int | float, default=1.0
             The cost of the variable in all `Variable` instances. This is used for regularization
             in the genetic programming process for symbolic regression. Should be non-negative.
+        *args : Any, **not used**
+            Additional positional arguments to pass to the constructor. This is added for better
+            serialization/deserialization support between different package versions.
         """
         if hasattr(self, "_index") and not config.inplace_update_:
             # the instance was initialized before and inplace update is requested
@@ -2064,6 +2074,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         no_warning: bool = False,
         weight: int | float = 1.0,
         cost: int | float = 1.0,
+        *args: Any,
     ) -> Self:
         """
         singleton mode implementation for constants with the same **value**
@@ -2105,6 +2116,7 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         no_warning: bool = False,
         weight: int | float = 1.0,
         cost: int | float = 1.0,
+        *args: Any,
     ) -> None:
         """
         Initialize the constant with its value.
@@ -2140,6 +2152,9 @@ class Constant(SingletonFuncUnit[ArrayLikeT, Number], Generic[ArrayLikeT]):
         cost : int | float, default=1.0
             The cost of the constant in all `Constant` instances. This is used for regularization
             in the genetic programming process for symbolic regression. Should be non-negative.
+        *args : Any, **not used**
+            Additional positional arguments to pass to the constructor. This is added for better
+            serialization/deserialization support between different package versions.
         """
         if hasattr(self, "_value") and not config.inplace_update_:
             # the instance was initialized before and inplace update is requested
@@ -2729,6 +2744,7 @@ class DelayedConstant(
         bounds: tuple[Number | None, Number | None] | None = None,
         weight: Number = 1.0,
         cost: Number = 2.0,
+        *args: Any,
     ) -> Self:
         """
         Create a new instance if no argument is provided or update the current class with the input
@@ -2787,6 +2803,7 @@ class DelayedConstant(
         bounds: tuple[Number | None, Number | None] | None = None,
         weight: Number = 1.0,
         cost: Number = 2.0,
+        *args: Any,
     ) -> None:
         """
         Create a new instance if no argument is provided or dynamically create a new subclass with
@@ -2817,6 +2834,9 @@ class DelayedConstant(
             The weight for the delayed constant to create a new subclass. Should be non-negative.
         cost : Number
             The cost for the delayed constant to create a new subclass. Should be non-negative.
+        *args : Any, **not used**
+            Additional positional arguments to pass to the constructor. This is added for better
+            serialization/deserialization support between different package versions.
 
         See Also
         --------

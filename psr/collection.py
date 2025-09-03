@@ -154,6 +154,7 @@ class Collection(Generic[KeyT, ValueT]):
         /,
         weights: Optional[Sequence[float]] = None,
         empty: bool = True,
+        *args: Any,
     ) -> None:
         """
         Initialize a collection instance with aligned keys, values, and weights, or just an empty
@@ -176,6 +177,9 @@ class Collection(Generic[KeyT, ValueT]):
         empty : bool, default=True
             Whether to create an empty collection. If `empty=True`, the collection will be
             initialized with empty keys, values, and weights.
+        *args : Any, **not used**
+            Additional positional arguments to pass to the constructor. This is added for better
+            serialization/deserialization support between different package versions.
         """
         if keys is None and values is None and weights is None and empty:
             self._keys: list[KeyT] = []
@@ -1773,11 +1777,13 @@ class PSRCollection(
     This collection is structured with the following attributes:
 
     - `keys`: the names of the collections. This should a list of 4 immutable elements:
+
         - "operations": `arity >= 1`
         - <<<<<<<< `arity_sep` >>>>>>>>
         - "variables": `arity = 0`
         - "constants": `arity = 0`
         - "delayed_constants": `arity = 0`
+
     - `values`: the function unit collections themselves, in the same order as the keys.
     - `weights`: the relative weights of each collection (default to uniform weights).
 
@@ -1793,7 +1799,7 @@ class PSRCollection(
        arities should be before the separator (`[0:arity_sep]`), and those with zero arities should
        be after (`[arity_sep:]`).
 
-    Properties
+    Attributes
     ----------
     operations, variables, constants, delayed_constants : the collection of each function type
     arity_sep : int, the index separating function units with positive arity from those with zero
@@ -1815,6 +1821,7 @@ class PSRCollection(
         delayed_constants: Collection[str, DelayedConstant[ArrayLikeT]] | None = None,
         weights: Sequence[float] | None = (1.0, 1.0, 1.0, 0.75),
         arity_sep: int = 1,
+        *args: Any,
     ) -> None:
         """
         Initialize the PSRCollection with operations, variables, constants, and delayed constants.
@@ -1847,6 +1854,9 @@ class PSRCollection(
             The index separating function units with positive arity from those with zero arity.
             For example, in the collection, there are [Operation, Variables, Constant,
             DelayedConstant]; only `Operation` has positive arity, hence the separator index of `1`.
+        *args : Any, **not used**
+            Additional positional arguments to pass to the constructor. This is added for better
+            serialization/deserialization support between different package versions.
         """
         keys: list[PSRCollectionOptions] = [
             "operations",
