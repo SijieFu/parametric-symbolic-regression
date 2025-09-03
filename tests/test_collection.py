@@ -1,7 +1,6 @@
 import pytest
 
-from psr.collection import PSRCollection
-from psr.base.func_unit import FuncUnit, Operation, Variable, Constant, DelayedConstant
+from psr import FuncUnit, PSRCollection
 
 
 def test_collection():

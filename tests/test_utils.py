@@ -1,9 +1,4 @@
-from psr.func_unit import (
-    get_operations,
-    get_variables,
-    get_delayed_constants,
-    get_constants,
-)
+from psr import get_operations, get_variables, get_delayed_constants, get_constants
 
 # create functions units for use
 Add, Sub = get_operations(names=["add", "sub"])

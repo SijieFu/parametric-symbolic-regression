@@ -13,7 +13,6 @@ from typing import (
     Literal,
     Mapping,
     Self,
-    TypeVar,
     overload,
 )
 import textwrap
@@ -23,10 +22,8 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 import networkx as nx
 
+from ..typing import R, T
 from .exception import InvalidTreeError
-
-T = TypeVar("T")
-R = TypeVar("R")
 
 
 class Tree(Generic[T]):

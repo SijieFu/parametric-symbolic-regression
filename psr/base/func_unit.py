@@ -26,31 +26,23 @@ from typing import (
     ClassVar,
     Generator,
     Generic,
-    Hashable,
     Iterable,
     Literal,
     NoReturn,
     Self,
     Sequence,
     Type,
-    TypeVar,
     final,
     overload,
 )
 import warnings
 
 import numpy as np
-from numpy.typing import NDArray
 
 from ..config import config
-from ..typing import ArrayLike, Number
-from ..utils import inplace_cls_update
+from ..typing import ArrayLikeT, HashableT, Number, T
 from .base import InstanceRegistry
 from .formatter import Formatter
-
-ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
-HashableT = TypeVar("HashableT", bound=Hashable)
-T = TypeVar("T")
 
 
 class FuncUnit(Generic[ArrayLikeT], ABC):
@@ -2545,19 +2537,19 @@ class DelayedConstant(
     --------
     >>> # 1. use explicit subclassing - no type hint though
     >>> class DelayedConstantPos(
-    >>>     DelayedConstant, prefix="C_p", initial_guess=1.0, bounds=(0, None),
-    >>>     weight=1.0, cost=2.0
-    >>> ):
-    >>>     pass
+    ...     DelayedConstant, prefix="C_p", initial_guess=1.0, bounds=(0, None),
+    ...     weight=1.0, cost=2.0
+    ... ):
+    ...     pass
     >>> # 2. use built-in class method with type hint
     >>> DelayedConstantNeg = DelayedConstant.create_subclass(
-    >>>     "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0),
-    >>>     weight=1.0, cost=2.0
-    >>> )
+    ...     "DelayedConstantNeg", prefix="C_n", initial_guess=-1.0, bounds=(None, 0),
+    ...     weight=1.0, cost=2.0
+    ... )
     """
 
     _prefix: str = "C"
-    _initial_guess: Number = 0.0
+    _initial_guess: Number = 1.0
     _bounds: tuple[Number | None, Number | None] = (None, None)
     _weight: Number = 1.0
     _cost: Number = 2.0
@@ -2761,6 +2753,8 @@ class DelayedConstant(
             raise ValueError(
                 "Must provide a finite `initial_guess`, and provide `bounds`."
             )
+        if any(b is not None and np.isnan(b) for b in bounds):
+            raise ValueError(f"Invalid bounds: {bounds!r}. Must not contain NaN.")
         iguess: int | float = np.clip(initial_guess, *bounds).item()
         if weight < 0:
             raise ValueError(f"Invalid weight: {weight!r}. Must be non-negative.")
@@ -3064,6 +3058,22 @@ class DelayedConstant(
         )
 
     @property
+    def vbounds(self) -> tuple[Number, Number]:
+        """
+        Value-based bounds for the delayed constant after mapping `None` to infinity.
+
+        Returns
+        -------
+        tuple[Number, Number]
+            The value-based bounds for the delayed constant.
+        """
+        bounds = self.__class__._bounds
+        return (
+            bounds[0] if bounds[0] is not None else float("-inf"),
+            bounds[1] if bounds[1] is not None else float("inf"),
+        )
+
+    @property
     def is_delayed(self) -> bool:
         """
         Check if the function unit is a delayed constant.
@@ -3295,7 +3305,8 @@ class DelayedConstant(
             num = re.match(f"^{prefix}([1-9]\\d*|)$", key)
             if not num:
                 continue
-            return cls()  # DelayedConstant is always unique
+            # DelayedConstant is always unique
+            return subcls()
         return None
 
     def __repr__(self) -> str:

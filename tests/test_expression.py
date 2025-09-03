@@ -4,9 +4,7 @@ import warnings
 import numpy as np
 from numpy.typing import NDArray
 
-from psr import Expression
-from psr.config import config
-from psr.expression import ExpressionBuilder, ExpressionTracker
+from psr import Expression, ExpressionBuilder, config
 
 from tests.test_utils import Add, Sub, Mul, X1, X2, C1, One
 
@@ -46,7 +44,10 @@ def test_expression_basics():
     y = X[:, 1] + answer + 1
     _, fit_result = add1.fit(X, y, return_result=True)
     assert fit_result is not None, "Fitting should return a result"
-    assert np.isclose(answer, fit_result.x[0]), "Fitting result is incorrect"
+    if isinstance(fit_result, tuple):
+        assert np.isclose(answer, fit_result[0][0]), "Fitting result is incorrect"
+    else:
+        assert np.isclose(answer, fit_result.x[0]), "Fitting result is incorrect"
 
     # check visualization - this should run successfully
     with warnings.catch_warnings():
@@ -57,14 +58,14 @@ def test_expression_basics():
 def test_expression_import_export():
 
     # create "(X2 + 1) + C1"
-    lst = ["add", "add", "X2", 1, "C1"]
+    lst = ["add", "add", "X2", 1, "C_s1"]
     expression_1 = Expression.import_list(lst.copy())
     assert isinstance(
         expression_1, Expression
     ), "Import should return an Expression object"
 
     # check if the imported expression is correct
-    answer = 3.14159
+    answer = 3.14159  # should be within (-5, 5)
     X = np.random.random((10, 2))
     y = X[:, 1] + answer + 1
     assert np.allclose(

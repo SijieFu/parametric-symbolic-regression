@@ -6,11 +6,14 @@ from typing import (
     Any,
     Callable,
     Generator,
+    Hashable,
     Literal,
+    Optional,
     Protocol,
     Self,
     Sequence,
     TypeAlias,
+    TypeVar,
     TypedDict,
 )
 
@@ -20,6 +23,10 @@ from scipy.optimize import LinearConstraint, NonlinearConstraint
 
 # for now, Number only represent real values; complex values are not supported
 Number: TypeAlias = int | float
+NDArrayOrNumber: TypeAlias = NDArray[Any] | Number
+HashableT = TypeVar("HashableT", bound=Hashable)
+T = TypeVar("T")
+R = TypeVar("R")
 
 
 class _ArrayLike(Protocol):
@@ -35,15 +42,15 @@ class _ArrayLike(Protocol):
 
 NestedSequence: TypeAlias = Sequence["Number | NestedSequence"]
 ArrayLike: TypeAlias = _ArrayLike | NDArray[Any]
-RngGeneratorSeed: TypeAlias = (
+ArrayLikeT = TypeVar("ArrayLikeT", ArrayLike, NDArray[Any])
+RngGeneratorSeed: TypeAlias = Optional[
     int
     | Sequence[int]
-    | None
     | np.random.SeedSequence
     | np.random.BitGenerator
     | np.random.Generator
     | np.random.RandomState
-)
+]
 
 OperationOptions: TypeAlias = Literal[
     "add",
@@ -61,6 +68,15 @@ OperationOptions: TypeAlias = Literal[
     "sin",
     "cos",
 ]
+
+
+DelayedConstantOptions: TypeAlias = Literal["C", "C_p", "C_n", "C_s", "C_m"] | str
+SequenceOfDelayedConstantOptions: TypeAlias = (
+    list[DelayedConstantOptions]
+    | tuple[DelayedConstantOptions, ...]
+    | set[DelayedConstantOptions]
+    | frozenset[DelayedConstantOptions]
+)
 
 
 class _ScipyConstraintA(TypedDict, total=True):
@@ -88,15 +104,38 @@ class _ScipyMinimizeOptions(TypedDict, total=False):
 
 
 class ScipyMinimizeOptions(TypedDict, total=False):
-    method: str | None
-    jac: Literal["2-point", "3-point", "cs"] | bool | Callable[..., Any] | None
-    hess: Literal["2-point", "3-point", "cs"] | bool | Callable[..., Any] | None
-    hessp: Callable[..., Any] | None
-    constraints: _ScipyConstraint | list[_ScipyConstraint] | None
-    tol: float | None
-    options: _ScipyMinimizeOptions | None
-    callback: Callable[..., Any] | None
+    method: Optional[str]
+    jac: Optional[Literal["2-point", "3-point", "cs"] | bool | Callable[..., Any]]
+    hess: Optional[Literal["2-point", "3-point", "cs"] | bool | Callable[..., Any]]
+    hessp: Optional[Callable[..., Any]]
+    constraints: Optional[_ScipyConstraint | list[_ScipyConstraint]]
+    tol: Optional[float]
+    options: Optional[_ScipyMinimizeOptions]
+    callback: Optional[Callable[..., Any]]
 
+
+ScipyMinimizeFunction: TypeAlias = Callable[
+    [ArrayLikeT | Sequence[Number], ArrayLikeT, ArrayLikeT, Optional[ArrayLikeT]], float
+]
+
+
+class ScipyCurveFitOptions(TypedDict, total=False):
+    method: Optional[Literal["lm", "trf", "dogbox"]]
+    sigma: Optional[ArrayLike | Sequence[Number] | Sequence[Sequence[Number]]]
+    absolute_sigma: Optional[bool]
+    check_finite: Optional[bool]
+    jac: Optional[Literal["2-point", "3-point", "cs"] | Callable[..., Any]]
+    full_output: Optional[bool]
+    nan_policy: Optional[Literal["raise", "omit"]]
+    options: dict[str, Any]
+
+
+ScipyCurveFitFunction: TypeAlias = Callable[
+    [ArrayLikeT, *tuple[Number, ...]], ArrayLikeT
+]
+CurveFitResult: TypeAlias = tuple[
+    NDArray[np.float64], NDArray[np.float64], *tuple[Any, ...]
+]
 
 PSRCollectionOptions: TypeAlias = Literal[
     "operations", "variables", "constants", "delayed_constants"
@@ -124,6 +163,12 @@ ExpressionHow: TypeAlias = (
 )
 
 # scoring options
+OptimizeOptions: TypeAlias = Literal["curve_fit", "minimize"]
+ScalingOptions: TypeAlias = Literal["log", "plog", "square"]
+scaling_options: tuple[ScalingOptions, ...] = ("log", "plog", "square")
+ScalingCallable: TypeAlias = Callable[
+    [ArrayLike | Sequence[Number] | Number], NDArray[Any]
+]
 ScoringOptions: TypeAlias = Literal[
     "mae",
     "mape",
@@ -138,3 +183,11 @@ ScoringOptions: TypeAlias = Literal[
 ]
 BatchScoringOptions: TypeAlias = Literal["mean", "median", "max", "min"] | float
 RankingOptions: TypeAlias = Literal["softmax", "power", "rank", "linear"]
+
+# for configuration
+
+NumpyErrKeys: TypeAlias = Literal["all", "divide", "over", "under", "invalid"]
+NumpyErrVals: TypeAlias = Optional[
+    Literal["ignore", "raise", "warn", "call", "print", "log"]
+]
+NumpyErrState: TypeAlias = dict[NumpyErrKeys, NumpyErrVals]
