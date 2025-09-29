@@ -5,7 +5,14 @@ nohup*
 /*.pkl
 
 # temporary ignore docs
-/docs
+/docs/build/*
+/docs/source/*
+/docs/tmp/*
+!docs/source/_static
+!docs/source/_templates
+!/docs/source/conf.py
+!/docs/source/index.rst
+!/docs/source/api.rst
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

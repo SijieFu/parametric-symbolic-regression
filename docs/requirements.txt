@@ -1,0 +1,5 @@
+sphinx>=8.2
+sphinx-autodoc-typehints>=3.2
+sphinx-rtd-theme>=3.0
+numpydoc>=1.9
+scipy-stubs>=1.16
