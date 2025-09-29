@@ -48,6 +48,7 @@ class Tree(Generic[T]):
         parent: Self | None = None,
         children: Iterable[Self] | None = None,
         reindex: bool = False,
+        *args: Any,
     ) -> None:
         """
         Initializes a tree/subtree. When initializing a root tree, the parent should be None.
@@ -70,6 +71,9 @@ class Tree(Generic[T]):
             **NOTE**: The child nodes will be automatically linked to this instance as their parent.
         reindex : bool = False
             Whether to reindex the tree after initialization.
+        *args : Any, **not used**
+            Additional positional arguments to pass to the constructor. This is added for better
+            serialization/deserialization support between different package versions.
         """
         self.value = value
         self.idx = idx

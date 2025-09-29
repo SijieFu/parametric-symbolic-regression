@@ -539,12 +539,12 @@ def get_scorer(
 @overload
 def get_scorer(name: str, default: Scorer[Any], /) -> Scorer[Any]: ...
 @overload
-def get_scorer(name: str, default: Any = None, /) -> Any: ...
+def get_scorer(name: str, default: T = None, /) -> T: ...
 
 
 def get_scorer(
-    scoring: ScoringOptions | str | Scorer[Any], default: Any = None, /
-) -> Any:
+    scoring: ScoringOptions | str | Scorer[Any], default: T = None, /
+) -> Scorer[Any] | T:
     """
     Parse a scoring parameter and return the scorer by name. If not found, return the default value.
 
